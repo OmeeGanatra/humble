@@ -454,6 +454,22 @@ class _CardState extends ConsumerState<_Card> {
                           style: text.headlineMedium,
                         ),
                       ),
+                      if (p.verified) ...[
+                        const SizedBox(width: 6),
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 6),
+                          child: Tooltip(
+                            message:
+                                'A reviewer matched a posed selfie to '
+                                'these photos',
+                            child: Icon(
+                              Icons.verified,
+                              size: 20,
+                              color: H.accent,
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(width: H.s2),
                       if (!p.hideDistance)
                         Padding(

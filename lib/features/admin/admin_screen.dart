@@ -17,14 +17,17 @@ class AdminScreen extends ConsumerWidget {
         ref.watch(reviewQueueProvider).valueOrNull?.length ?? 0;
     final reportCount = ref.watch(reportQueueProvider).valueOrNull?.length ?? 0;
 
+    final verifyCount = ref.watch(verifyQueueProvider).valueOrNull?.length ?? 0;
+
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Review'),
           bottom: TabBar(
             labelColor: H.accent,
             indicatorColor: H.accent,
+            isScrollable: true,
             tabs: [
               Tab(
                 text: pendingCount == 0
@@ -34,10 +37,15 @@ class AdminScreen extends ConsumerWidget {
               Tab(
                 text: reportCount == 0 ? 'Reports' : 'Reports ($reportCount)',
               ),
+              Tab(
+                text: verifyCount == 0 ? 'Identity' : 'Identity ($verifyCount)',
+              ),
             ],
           ),
         ),
-        body: const TabBarView(children: [_ProfileQueue(), _ReportQueue()]),
+        body: const TabBarView(
+          children: [_ProfileQueue(), _ReportQueue(), _VerifyQueue()],
+        ),
       ),
     );
   }
@@ -134,6 +142,193 @@ class _ReportQueue extends ConsumerWidget {
       ),
       _ => const Center(child: CircularProgressIndicator()),
     };
+  }
+}
+
+/// Identity checks: the posed selfie beside the gallery it claims to be.
+class _VerifyQueue extends ConsumerWidget {
+  const _VerifyQueue();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final queue = ref.watch(verifyQueueProvider);
+    final text = Theme.of(context).textTheme;
+
+    return switch (queue) {
+      AsyncData(value: final pending) when pending.isEmpty => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(H.s5),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Text('🪞', style: TextStyle(fontSize: 44)),
+              const SizedBox(height: H.s3),
+              Text('Nobody waiting', style: text.titleLarge),
+              const SizedBox(height: H.s2),
+              Text(
+                'Verification selfies land here. Approve only if the pose '
+                'matches what was asked and the face matches the gallery.',
+                textAlign: TextAlign.center,
+                style: text.bodyMedium,
+              ),
+            ],
+          ),
+        ),
+      ),
+      AsyncData(value: final pending) => ListView.separated(
+        padding: const EdgeInsets.all(H.s4),
+        itemCount: pending.length,
+        separatorBuilder: (_, _) => const SizedBox(height: H.s3),
+        itemBuilder: (context, i) =>
+            _VerifyCard(key: ValueKey(pending[i].uid), check: pending[i]),
+      ),
+      AsyncError() => Center(
+        child: Text('Queue failed to load.', style: text.bodyMedium),
+      ),
+      _ => const Center(child: CircularProgressIndicator()),
+    };
+  }
+}
+
+class _VerifyCard extends ConsumerStatefulWidget {
+  const _VerifyCard({super.key, required this.check});
+  final Verification check;
+
+  @override
+  ConsumerState<_VerifyCard> createState() => _VerifyCardState();
+}
+
+class _VerifyCardState extends ConsumerState<_VerifyCard> {
+  List<PhotoItem>? _gallery;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    AdminRepo.photosOf(widget.check.uid)
+        .then((p) {
+          if (mounted) setState(() => _gallery = p);
+        })
+        .catchError((_) {});
+  }
+
+  Future<void> _decide(bool approved) async {
+    setState(() => _busy = true);
+    try {
+      await AdminRepo.decideVerification(widget.check, approved: approved);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(approved ? 'Verified.' : 'Declined.')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save — try again.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final v = widget.check;
+    final text = Theme.of(context).textTheme;
+    final gallery = _gallery ?? const <PhotoItem>[];
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(H.s4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Pose asked for', style: text.labelSmall),
+            Text(v.pose, style: text.titleMedium),
+            const SizedBox(height: H.s3),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Column(
+                  children: [
+                    Text('SELFIE', style: text.labelSmall),
+                    const SizedBox(height: 4),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: SizedBox(
+                        width: 120,
+                        height: 150,
+                        child: HumblePhoto(path: v.path, fallbackName: '?'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(width: H.s3),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('THEIR PHOTOS', style: text.labelSmall),
+                      const SizedBox(height: 4),
+                      SizedBox(
+                        height: 150,
+                        child: gallery.isEmpty
+                            ? Text(
+                                'No photos to compare against — decline.',
+                                style: text.bodySmall,
+                              )
+                            : ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: gallery.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: H.s2),
+                                itemBuilder: (context, i) => ClipRRect(
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: SizedBox(
+                                    width: 120,
+                                    child: HumblePhoto(
+                                      path: gallery[i].path,
+                                      fallbackName: '?',
+                                    ),
+                                  ),
+                                ),
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: H.s3),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Theme.of(context).colorScheme.error,
+                      minimumSize: const Size.fromHeight(44),
+                    ),
+                    onPressed: _busy ? null : () => _decide(false),
+                    child: const Text('Decline'),
+                  ),
+                ),
+                const SizedBox(width: H.s2),
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(44),
+                    ),
+                    onPressed: _busy ? null : () => _decide(true),
+                    child: const Text('Verify'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

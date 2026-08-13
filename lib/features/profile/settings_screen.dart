@@ -12,6 +12,7 @@ import '../../core/push.dart';
 import '../../core/theme.dart';
 import '../../data/repos.dart';
 import '../onboarding/profile_setup_screen.dart';
+import '../verify/verify_screen.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -84,6 +85,32 @@ class SettingsScreen extends ConsumerWidget {
                           ),
                     ),
                   ),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Verification'),
+                  subtitle: Text(switch ((
+                    profile.verified,
+                    ref.watch(myVerificationProvider).valueOrNull?.status,
+                  )) {
+                    (true, _) => 'Verified — your card carries the badge.',
+                    (_, 'PENDING') => 'Selfie submitted, awaiting review.',
+                    (_, 'DECLINED') =>
+                      "That selfie didn't match your photos. Try again.",
+                    _ =>
+                      'Prove your photos are you with a posed selfie. '
+                          'Seen only by a reviewer, deleted after.',
+                  }),
+                  trailing: profile.verified
+                      ? const Icon(Icons.verified, color: H.accent)
+                      : const Icon(Icons.chevron_right),
+                  onTap: profile.verified
+                      ? null
+                      : () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const VerifyScreen(),
+                          ),
+                        ),
                 ),
                 if (ref.watch(amAdminProvider).valueOrNull ?? false) ...[
                   const Divider(height: H.s5),
@@ -235,7 +262,20 @@ class ProfileHeader extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('${profile.name}, ${profile.age}', style: text.titleLarge),
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      '${profile.name}, ${profile.age}',
+                      style: text.titleLarge,
+                    ),
+                  ),
+                  if (profile.verified) ...[
+                    const SizedBox(width: 5),
+                    const Icon(Icons.verified, size: 17, color: H.accent),
+                  ],
+                ],
+              ),
               Text(
                 DatingProfile.intentions[profile.intention] ?? '',
                 style: text.bodySmall,

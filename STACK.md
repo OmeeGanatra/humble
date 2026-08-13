@@ -12,7 +12,7 @@ fires on mutual rejection** — two left swipes.
   (phone OTP — the only sign-in method; no passwords anywhere), Firestore,
   Storage, and Cloud Functions, all deployed — see "Deployed" below.
 - **No app server.** Enforcement lives in `firestore.rules` — the client is
-  untrusted by construction. 44 emulator tests (`rules-tests/`) prove the
+  untrusted by construction. 48 emulator tests (`rules-tests/`) prove the
   hard rules; they run offline in CI (needs JDK 21+ for the emulator).
 - **Review-before-visibility, for people too.** Every profile is born
   `PENDING`; only an admin — an `admins/{uid}` doc granted in the console,
@@ -114,6 +114,27 @@ versions keep working). Moving back to SwiftPM later means re-adding the
 package reference and handling the 13.0 regeneration above — by then
 Flutter may have closed that gap.
 
+## Identity verification
+
+A posed selfie, judged by a person. The pose is assigned at submit time
+from a fixed list and cannot be chosen by the submitter — that is the
+whole mechanism: a photo lifted from someone else's account can show a
+face, but not that face holding the gesture we happened to ask for.
+
+Deliberately **not** automated. Cloud Vision does face *detection*, not
+face *matching*, so automated comparison would need a different service —
+and computing a face template would make this biometric data, a heavier
+category under DPDP, for a badge a human can award by looking. No
+template is computed or stored.
+
+- The selfie is readable by the submitter and reviewers only, never by
+  other users at any status, and is **deleted when the verdict lands**:
+  `path` is cleared in the same write, so the record keeps the answer,
+  not the face.
+- `profiles.verified` is a claim other people rely on, so owners can
+  never write it — `verifiedUntouched()` pins it across every owner
+  write, and a separate admin branch limited to that one key sets it.
+
 ## Notifications
 
 Humble sends exactly two: **you matched**, and **you have a message**.
@@ -171,7 +192,7 @@ without it every deploy leaves build images that bill monthly.
 
 - Paid boosts, SuperSwipe/Spotlight equivalents — "any purchase that
   affects another user's experience" is banned, and stays banned.
-- Video chat, photo verification, payments — spec: later phases.
+- Video chat, payments — spec: later phases.
 - Any reward that escalates contact volume.
 
 ## User-side steps

@@ -146,7 +146,14 @@ service cloud.firestore {
                ['name', 'age', 'gender', 'seeking', 'bio', 'prompts',
                 'interests', 'intention', 'heightCm', 'work', 'education',
                 'cell', 'radiusKm', 'hideDistance', 'active',
-                'primaryPhoto', 'updatedAt', 'status']);
+                'primaryPhoto', 'updatedAt', 'status', 'verified']);
+      }
+      // A verified badge is a claim OTHER people rely on, so the owner can
+      // never write it — only the reviewer branch below. Owners must carry
+      // whatever value is already there, and start unverified.
+      function verifiedUntouched() {
+        return request.resource.data.get('verified', false)
+            == resource.data.get('verified', false);
       }
       // Discovery knobs an owner may turn without re-entering review —
       // none of them add reviewable content. primaryPhoto is only a
@@ -169,13 +176,15 @@ service cloud.firestore {
       allow create: if signedIn() && me() == uid
         && amEligible()
         && shapeOk(request.resource.data)
-        && request.resource.data.status == 'PENDING';
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.get('verified', false) == false;
 
       // Owner edits: content changes must come back as PENDING (re-enter
       // review); pure discovery toggles keep the current verdict.
       allow update: if signedIn() && me() == uid
         && amEligible()
         && shapeOk(request.resource.data)
+        && verifiedUntouched()
         && (
           (togglesOnly()
            && request.resource.data.status == resource.data.status)
@@ -188,8 +197,54 @@ service cloud.firestore {
              .hasOnly(['status'])
         && request.resource.data.status in ['LIVE', 'REJECTED'];
 
+      // The identity verdict, kept separate from the content verdict: a
+      // reviewer who has compared a posed selfie against the gallery may
+      // set the badge, and nothing else.
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['verified'])
+        && request.resource.data.verified is bool;
+
       // Purge path (revocation/deletion) — after revoke, eligibility is
       // gone, so deletion checks ownership + revocation only.
+      allow delete: if signedIn() && me() == uid
+        && 'revokedAt' in myPrivate();
+    }
+
+    // ---- verifications/{uid}: posed-selfie identity checks. -----------
+    // A reviewer compares a selfie holding a randomly assigned pose
+    // against the person's LIVE gallery. The pose is assigned at submit
+    // time and stored here so the reviewer knows what was asked — a
+    // random pose is what a scraped photo cannot satisfy.
+    //
+    // The selfie is visible to reviewers only, never to other users, and
+    // is deleted once a verdict lands: Humble keeps the answer, not the
+    // face. No biometric template is computed or stored.
+    match /verifications/{uid} {
+      allow read: if signedIn() && (me() == uid || isAdmin());
+      allow create: if signedIn() && me() == uid
+        && amEligible()
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.pose is string
+        && request.resource.data.path is string
+        && request.resource.data.path.matches('verify/' + uid + '/[A-Za-z0-9]+')
+        && request.resource.data.at == request.time
+        && request.resource.data.keys().hasOnly(['pose', 'path', 'status', 'at']);
+      // Resubmit after a decline: same shape, back to PENDING.
+      allow update: if signedIn() && me() == uid
+        && amEligible()
+        && resource.data.status != 'PENDING'
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.path.matches('verify/' + uid + '/[A-Za-z0-9]+')
+        && request.resource.data.keys().hasOnly(['pose', 'path', 'status', 'at']);
+      // The reviewer's verdict. `path` is cleared in the same write once
+      // the selfie object is gone, so the record cannot point at bytes
+      // that no longer exist.
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'path', 'decidedAt', 'decidedBy'])
+        && request.resource.data.status in ['APPROVED', 'DECLINED']
+        && request.resource.data.decidedBy == me();
       allow delete: if signedIn() && me() == uid
         && 'revokedAt' in myPrivate();
     }

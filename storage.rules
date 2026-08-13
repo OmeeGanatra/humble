@@ -21,5 +21,20 @@ service firebase.storage {
         );
       allow delete: if request.auth != null && request.auth.uid == uid;
     }
+
+    // Verification selfies. Unlike gallery photos these are NEVER readable
+    // by other users at any status — only the person themselves and a
+    // reviewer. They are deleted as soon as a verdict is recorded.
+    match /verify/{uid}/{shotId} {
+      allow write: if request.auth != null && request.auth.uid == uid
+        && request.resource.size < 8 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow read, delete: if request.auth != null
+        && (
+          request.auth.uid == uid
+          || firestore.exists(
+               /databases/(default)/documents/admins/$(request.auth.uid))
+        );
+    }
   }
 }

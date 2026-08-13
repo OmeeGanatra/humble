@@ -38,6 +38,7 @@ class DatingProfile {
     required this.hideDistance,
     required this.active,
     required this.status,
+    this.verified = false,
     this.heightCm,
     this.work,
     this.education,
@@ -67,6 +68,10 @@ class DatingProfile {
   final String? education;
   final String? primaryPhoto;
 
+  /// Set only by a reviewer who compared a posed selfie against the
+  /// gallery; rules refuse it from the owner.
+  final bool verified;
+
   bool get live => status == 'LIVE';
 
   /// Narrow on purpose: only the discovery toggles the settings screen
@@ -90,6 +95,7 @@ class DatingProfile {
     hideDistance: hideDistance ?? this.hideDistance,
     active: active ?? this.active,
     status: status,
+    verified: verified,
     heightCm: heightCm,
     work: work,
     education: education,
@@ -115,6 +121,7 @@ class DatingProfile {
         hideDistance: d['hideDistance'] as bool,
         active: d['active'] as bool,
         status: d['status'] as String? ?? 'PENDING',
+        verified: d['verified'] as bool? ?? false,
         heightCm: d['heightCm'] as int?,
         work: d['work'] as String?,
         education: d['education'] as String?,
@@ -135,6 +142,7 @@ class DatingProfile {
     'hideDistance': hideDistance,
     'active': active,
     'status': status,
+    if (verified) 'verified': true,
     if (heightCm != null) 'heightCm': heightCm,
     if (work != null && work!.isNotEmpty) 'work': work,
     if (education != null && education!.isNotEmpty) 'education': education,
@@ -790,6 +798,92 @@ final reviewQueueProvider = StreamProvider.autoDispose<List<DatingProfile>>((
       });
 });
 
+class Verification {
+  const Verification({
+    required this.uid,
+    required this.pose,
+    required this.path,
+    required this.status,
+  });
+
+  final String uid;
+  final String pose;
+
+  /// Cleared by the reviewer when the selfie is deleted — the record keeps
+  /// the verdict, not the face.
+  final String path;
+  final String status; // PENDING | APPROVED | DECLINED
+
+  bool get pending => status == 'PENDING';
+
+  static Verification fromDoc(String uid, Map<String, dynamic> d) =>
+      Verification(
+        uid: uid,
+        pose: d['pose'] as String? ?? '',
+        path: d['path'] as String? ?? '',
+        status: d['status'] as String? ?? 'PENDING',
+      );
+}
+
+abstract final class VerifyRepo {
+  /// Assigned at submit time, never chosen by the person being verified —
+  /// that is the whole mechanism. A photo lifted from someone else's
+  /// account cannot be holding the pose we happened to ask for.
+  static const poses = [
+    'Hold up three fingers next to your face',
+    'Rest your chin on your hand',
+    'Touch your left ear with your right hand',
+    'Give a thumbs down (sorry)',
+    'Hold up a peace sign below your chin',
+    'Place your palm flat on your forehead',
+  ];
+
+  static String assignPose() => poses[math.Random().nextInt(poses.length)];
+
+  static Future<void> submit(File file, String pose) async {
+    final id = DateTime.now().millisecondsSinceEpoch.toRadixString(36);
+    final path = 'verify/$myUid/$id';
+    await FirebaseStorage.instance.ref(path).putFile(file);
+    await _db.doc('verifications/$myUid').set({
+      'pose': pose,
+      'path': path,
+      'status': 'PENDING',
+      'at': FieldValue.serverTimestamp(),
+    });
+  }
+}
+
+/// The signed-in person's own verification state, live.
+final myVerificationProvider = StreamProvider<Verification?>((ref) {
+  ref.watch(authStateProvider);
+  if (_auth.currentUser == null) return const Stream.empty();
+  return _db
+      .doc('verifications/$myUid')
+      .snapshots()
+      .map((s) => s.exists ? Verification.fromDoc(s.id, s.data()!) : null);
+});
+
+/// Pending identity checks awaiting a reviewer.
+final verifyQueueProvider = StreamProvider.autoDispose<List<Verification>>((
+  ref,
+) {
+  ref.watch(authStateProvider);
+  if (_auth.currentUser == null) return const Stream.empty();
+  return _db
+      .collection('verifications')
+      .where('status', isEqualTo: 'PENDING')
+      .snapshots()
+      .map((s) {
+        final out = <Verification>[];
+        for (final d in s.docs) {
+          try {
+            out.add(Verification.fromDoc(d.id, d.data()));
+          } catch (_) {}
+        }
+        return out;
+      });
+});
+
 class SafetyReport {
   const SafetyReport({
     required this.id,
@@ -870,6 +964,27 @@ abstract final class AdminRepo {
   /// The verdict. Rules let admins change status and nothing else.
   static Future<void> setProfileStatus(String uid, String status) =>
       _db.doc('profiles/$uid').update({'status': status});
+
+  /// The identity verdict. The selfie is deleted in the same breath —
+  /// Humble keeps the answer, not the face — and `path` is cleared so the
+  /// record never points at bytes that are gone.
+  static Future<void> decideVerification(
+    Verification v, {
+    required bool approved,
+  }) async {
+    if (v.path.isNotEmpty) {
+      await FirebaseStorage.instance.ref(v.path).delete().catchError((_) {});
+    }
+    await _db.doc('verifications/${v.uid}').update({
+      'status': approved ? 'APPROVED' : 'DECLINED',
+      'path': '',
+      'decidedBy': myUid,
+      'decidedAt': FieldValue.serverTimestamp(),
+    });
+    if (approved) {
+      await _db.doc('profiles/${v.uid}').update({'verified': true});
+    }
+  }
 
   /// Every photo of a user, all statuses — reviewers see the originals.
   static Future<List<PhotoItem>> photosOf(String uid) async {

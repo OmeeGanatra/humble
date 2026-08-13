@@ -637,6 +637,87 @@ describe('erasure — redacting yourself from a shared match', () => {
   });
 });
 
+describe('identity verification', () => {
+  const check = (over = {}) => ({
+    pose: 'Hold up three fingers next to your face',
+    path: `verify/${ANNA}/shot1`,
+    status: 'PENDING',
+    at: serverTimestamp(),
+    ...over,
+  });
+
+  test('a badge cannot be self-issued', async () => {
+    // The whole point: `verified` is a claim other people rely on.
+    await assertFails(
+      updateDoc(doc(db(ANNA), 'profiles', ANNA), { verified: true }),
+    );
+    // Nor smuggled in alongside a legitimate content edit.
+    await assertFails(
+      updateDoc(doc(db(ANNA), 'profiles', ANNA), {
+        bio: 'hello',
+        verified: true,
+        status: 'PENDING',
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await seedAdmin();
+    await assertSucceeds(
+      updateDoc(doc(db(ADMIN), 'profiles', ANNA), { verified: true }),
+    );
+    // And an admin cannot ride other fields in on the identity branch.
+    await assertFails(
+      updateDoc(doc(db(ADMIN), 'profiles', ANNA), {
+        verified: false,
+        name: 'someone else',
+      }),
+    );
+  });
+
+  test('submissions are owner-written, reviewer-read, never public', async () => {
+    await assertSucceeds(
+      setDoc(doc(db(ANNA), 'verifications', ANNA), check()),
+    );
+    // Selfies are the most sensitive thing here: no other user may read.
+    await assertFails(getDoc(doc(db(BEN), 'verifications', ANNA)));
+    await assertSucceeds(getDoc(doc(db(ANNA), 'verifications', ANNA)));
+    await seedAdmin();
+    await assertSucceeds(getDoc(doc(db(ADMIN), 'verifications', ANNA)));
+    // Nobody submits on someone else's behalf.
+    await assertFails(
+      setDoc(doc(db(BEN), 'verifications', ANNA), check()),
+    );
+    // The stored path must live in the submitter's own namespace.
+    await assertFails(
+      setDoc(doc(db(ANNA), 'verifications', ANNA), {
+        ...check(),
+        path: `verify/${BEN}/shot1`,
+      }),
+    );
+  });
+
+  test('only a reviewer records the verdict', async () => {
+    await setDoc(doc(db(ANNA), 'verifications', ANNA), check());
+    await assertFails(
+      updateDoc(doc(db(ANNA), 'verifications', ANNA), { status: 'APPROVED' }),
+    );
+    await seedAdmin();
+    await assertFails(
+      updateDoc(doc(db(ADMIN), 'verifications', ANNA), {
+        status: 'APPROVED',
+        decidedBy: ANNA,
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(db(ADMIN), 'verifications', ANNA), {
+        status: 'APPROVED',
+        path: '',
+        decidedBy: ADMIN,
+        decidedAt: serverTimestamp(),
+      }),
+    );
+  });
+});
+
 describe('push tokens — owner-only in both directions', () => {
   const token = 'fcm-token-abc123';
 

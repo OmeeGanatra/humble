@@ -86,6 +86,8 @@
 	     when-in-use, so the string must describe the same honest use. -->
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Humble uses your location once per profile update to place you in a coarse ~5 km area. It never tracks you in the background, and your exact position is never stored or shown to anyone.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a verification selfie in the pose we ask for, so a reviewer can confirm your photos are really you. The selfie is seen only by a reviewer and is deleted once they decide.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Pick profile photos to show on your dating card. Photos are reviewed before anyone else can see them.</string>
 </dict>
