@@ -29,54 +29,13 @@ class SettingsScreen extends ConsumerWidget {
           : ListView(
               padding: const EdgeInsets.all(H.s4),
               children: [
-                Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(18),
-                      child: SizedBox(
-                        width: 64,
-                        height: 64,
-                        child: HumblePhoto(
-                          path: profile.primaryPhoto,
-                          fallbackName: profile.name,
-                        ),
-                      ),
+                ProfileHeader(
+                  profile: profile,
+                  onEdit: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ProfileSetupScreen(existing: profile),
                     ),
-                    const SizedBox(width: H.s3),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${profile.name}, ${profile.age}',
-                            style: text.titleLarge,
-                          ),
-                          Text(
-                            DatingProfile.intentions[profile.intention] ?? '',
-                            style: text.bodySmall,
-                          ),
-                          Text(
-                            switch (profile.status) {
-                              'LIVE' => 'Live — visible in decks',
-                              'REJECTED' => 'Not approved — edit to resubmit',
-                              _ => 'In review',
-                            },
-                            style: text.bodySmall?.copyWith(
-                              color: profile.live ? H.sage : H.wine,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    OutlinedButton(
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => ProfileSetupScreen(existing: profile),
-                        ),
-                      ),
-                      child: const Text('Edit'),
-                    ),
-                  ],
+                  ),
                 ),
                 const SizedBox(height: H.s4),
                 Text('PHOTOS', style: text.labelSmall),
@@ -236,6 +195,69 @@ class SettingsScreen extends ConsumerWidget {
         );
       }
     }
+  }
+}
+
+/// Photo, name, intention, review status, and the edit affordance.
+/// Extracted from Settings so its layout is pinned by a widget test —
+/// this Row is where a themed button once collapsed the name column.
+class ProfileHeader extends StatelessWidget {
+  const ProfileHeader({super.key, required this.profile, this.onEdit});
+
+  final DatingProfile profile;
+  final VoidCallback? onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Row(
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: SizedBox(
+            width: 64,
+            height: 64,
+            child: HumblePhoto(
+              path: profile.primaryPhoto,
+              fallbackName: profile.name,
+            ),
+          ),
+        ),
+        const SizedBox(width: H.s3),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${profile.name}, ${profile.age}', style: text.titleLarge),
+              Text(
+                DatingProfile.intentions[profile.intention] ?? '',
+                style: text.bodySmall,
+              ),
+              Text(
+                switch (profile.status) {
+                  'LIVE' => 'Live — visible in decks',
+                  'REJECTED' => 'Not approved — edit to resubmit',
+                  _ => 'In review',
+                },
+                style: text.bodySmall?.copyWith(
+                  color: profile.live ? H.sage : H.wine,
+                ),
+              ),
+            ],
+          ),
+        ),
+        // The theme gives outlined buttons minimumSize Size.fromHeight(50),
+        // which is Size(double.infinity, 50) — an infinite minimum WIDTH.
+        // That is what makes the full-width primary buttons full width, but
+        // in a Row it claims every pixel and squeezes the name column to one
+        // character per line. Constrain it to its content here.
+        OutlinedButton(
+          style: OutlinedButton.styleFrom(minimumSize: const Size(76, 40)),
+          onPressed: onEdit,
+          child: const Text('Edit'),
+        ),
+      ],
+    );
   }
 }
 

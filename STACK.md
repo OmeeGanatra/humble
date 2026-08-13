@@ -169,9 +169,12 @@ without it every deploy leaves build images that bill monthly.
    Push Notifications entitlement (`ios/Runner/Runner.entitlements`)
    solely so Firebase Auth can verify it with a silent push; without the
    key, sign-in still works but falls back to a reCAPTCHA web view.
-4. **Appoint reviewers** — create an (empty) doc `admins/<uid>` in the
-   Firestore console for each reviewer. The Review desk then appears in
-   that person's Settings. No client can write that collection.
+4. **Appoint reviewers** — `sh tool/grant_admin.sh +91XXXXXXXXXX` (add
+   `--revoke` to remove). It resolves the phone to its uid and writes
+   `admins/{uid}`, after which the Review desk appears in that person's
+   Settings. The account must have signed in once, or no uid exists yet.
+   Admin is deliberately not a number baked into the app: rules check the
+   document, and clients have no write path to that collection at all.
 5. **Watch the bill.** A ₹1,000/month budget scoped to this project alerts
    billing admins at 50/90/100% of actual spend and at 100% forecast.
    Raise it when real traffic arrives — but note a budget only *notifies*,
