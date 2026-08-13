@@ -12,7 +12,7 @@ fires on mutual rejection** — two left swipes.
   the only sign-in method; no passwords anywhere), Firestore, Storage
   (pending Blaze), Cloud Functions (pending Blaze).
 - **No app server.** Enforcement lives in `firestore.rules` — the client is
-  untrusted by construction. 38 emulator tests (`rules-tests/`) prove the
+  untrusted by construction. 41 emulator tests (`rules-tests/`) prove the
   hard rules; they run offline in CI (needs JDK 21+ for the emulator).
 - **Review-before-visibility, for people too.** Every profile is born
   `PENDING`; only an admin — an `admins/{uid}` doc granted in the console,
@@ -132,22 +132,33 @@ Flutter may have closed that gap.
 
 1. **Enable Phone sign-in** — Firebase console → Authentication → Sign-in
    method → Phone → Enable. Live SMS delivery requires billing (Blaze);
-   test numbers added in the console work without it. iOS verification
-   uses silent APNs when available and falls back to reCAPTCHA through
-   the encoded-app-id URL scheme already in `Info.plist`.
-2. **Appoint reviewers** — create an (empty) doc `admins/<uid>` in the
+   test numbers added in the console work without it.
+2. **Allow the SMS region** — Authentication → Settings → SMS region
+   policy. New projects reject regions that are not explicitly allowed
+   (`OPERATION_NOT_ALLOWED: SMS unable to be sent until this region
+   enabled`), which is what silently blocked every +91 code. Keep it an
+   allow-list, not "allow all": open policies are how SMS-pumping fraud
+   bills you.
+3. **Upload an APNs auth key** — Apple developer portal → Keys → new key
+   with APNs enabled → download the `.p8` (offered once) → Firebase
+   console → Project settings → Cloud Messaging → APNs authentication
+   key, with the key ID and team ID (`MTASJM27KG`). The app carries the
+   Push Notifications entitlement (`ios/Runner/Runner.entitlements`)
+   solely so Firebase Auth can verify it with a silent push; without the
+   key, sign-in still works but falls back to a reCAPTCHA web view.
+4. **Appoint reviewers** — create an (empty) doc `admins/<uid>` in the
    Firestore console for each reviewer. The Review desk then appears in
    that person's Settings. No client can write that collection.
-3. **Blaze plan** (when photos should go live) → then
+5. **Blaze plan** (when photos should go live) → then
    `firebase deploy --only functions,storage` from `humble/`.
-4. **Grievance officer + privacy policy** — fill the constants in
+6. **Grievance officer + privacy policy** — fill the constants in
    `lib/core/legal.dart` (officer name, email, postal address, operator
    legal name, policy URL). Until they are set, Settings honestly says the
    officer is being appointed rather than printing a placeholder. The
    policy itself is drafted at `docs/PRIVACY.md` and needs its
    `{{PLACEHOLDER}}`s filled, a lawyer's review, and a public URL — App
    Store review will not proceed without one.
-5. **Naming rights** — "Humble" and the mutual-rejection premise come from
+7. **Naming rights** — "Humble" and the mutual-rejection premise come from
    another performer's stand-up bit. Confirm rights or rename before any
    public listing. (Bundle id `com.skykraft.humble` and all copy carry the
    working title.)
