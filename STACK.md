@@ -8,9 +8,9 @@ fires on mutual rejection** — two left swipes.
 
 ## Architecture
 
-- **Firebase project `humble-app-bedca`** (asia-south1). Auth (phone OTP —
-  the only sign-in method; no passwords anywhere), Firestore, Storage
-  (pending Blaze), Cloud Functions (pending Blaze).
+- **Firebase project `humble-app-bedca`** (asia-south1, Blaze). Auth
+  (phone OTP — the only sign-in method; no passwords anywhere), Firestore,
+  Storage, and Cloud Functions, all deployed — see "Deployed" below.
 - **No app server.** Enforcement lives in `firestore.rules` — the client is
   untrusted by construction. 41 emulator tests (`rules-tests/`) prove the
   hard rules; they run offline in CI (needs JDK 21+ for the emulator).
@@ -114,12 +114,35 @@ versions keep working). Moving back to SwiftPM later means re-adding the
 package reference and handling the 13.0 regeneration above — by then
 Flutter may have closed that gap.
 
-## Blaze unlocks (code already written, deploys with one command)
+## Deployed (Blaze)
 
-- `functions/` — `moderatePhoto`: Storage finalize → Vision SafeSearch →
-  LIVE/REJECTED (+object delete). `firebase deploy --only functions`.
-- `storage.rules` — Storage bucket rules gate photo reads on the Firestore
-  LIVE doc (cross-service get). `firebase deploy --only storage`.
+Live on `humble-app-bedca` as of 2026-08-14: Firestore rules and indexes,
+Storage rules, and the `moderatePhoto` function (Storage finalize →
+Vision SafeSearch → LIVE/REJECTED, +object delete on reject) in
+asia-south1. The default bucket `humble-app-bedca.firebasestorage.app`
+is asia-south1, matching Firestore and the trigger region — a Gen2
+storage trigger requires the function and bucket to share a location.
+Verified end to end: an uploaded object was stamped `LIVE` within ten
+seconds.
+
+Deploying `functions` first failed with `iam.serviceAccounts.ActAs
+denied` even though the deployer is project Owner. Gen2 storage triggers
+need grants the CLI does not create:
+
+```bash
+gcloud iam service-accounts add-iam-policy-binding \
+  703022210574-compute@developer.gserviceaccount.com \
+  --member="user:<you>" --role="roles/iam.serviceAccountUser"
+gcloud projects add-iam-policy-binding humble-app-bedca \
+  --member="serviceAccount:703022210574-compute@developer.gserviceaccount.com" \
+  --role="roles/eventarc.eventReceiver"   # and roles/run.invoker
+gcloud projects add-iam-policy-binding humble-app-bedca \
+  --member="serviceAccount:service-703022210574@gs-project-accounts.iam.gserviceaccount.com" \
+  --role="roles/pubsub.publisher"
+```
+
+A one-day cleanup policy is set on the `gcf-artifacts` repository;
+without it every deploy leaves build images that bill monthly.
 
 ## Explicitly not built (spec hard lines)
 
@@ -149,8 +172,9 @@ Flutter may have closed that gap.
 4. **Appoint reviewers** — create an (empty) doc `admins/<uid>` in the
    Firestore console for each reviewer. The Review desk then appears in
    that person's Settings. No client can write that collection.
-5. **Blaze plan** (when photos should go live) → then
-   `firebase deploy --only functions,storage` from `humble/`.
+5. **Set a budget alert** — Cloud Billing → Budgets. Blaze is live, and
+   SMS codes and Vision calls both bill per use; the SMS region
+   allow-list above is the main defence against SMS-pumping fraud.
 6. **Grievance officer + privacy policy** — fill the constants in
    `lib/core/legal.dart` (officer name, email, postal address, operator
    legal name, policy URL). Until they are set, Settings honestly says the
