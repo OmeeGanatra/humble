@@ -81,6 +81,11 @@
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Humble uses your location once per profile update to place you in a coarse ~5 km area. Your exact position is never stored or shown to anyone.</string>
+	<!-- Required by ITMS-90683: the location plugin references the
+	     always-authorization APIs even though Humble only ever asks for
+	     when-in-use, so the string must describe the same honest use. -->
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Humble uses your location once per profile update to place you in a coarse ~5 km area. It never tracks you in the background, and your exact position is never stored or shown to anyone.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Pick profile photos to show on your dating card. Photos are reviewed before anyone else can see them.</string>
 </dict>

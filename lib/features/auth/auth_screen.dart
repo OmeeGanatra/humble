@@ -120,7 +120,13 @@ class _AuthScreenState extends State<AuthScreen> {
           'Too many attempts from this device — wait a while and retry.',
         'billing-not-enabled' =>
           'SMS sign-in is not enabled on this Firebase project yet.',
-        _ => 'Something went wrong. Try again.',
+        // Fires when the project's SMS region policy does not allow this
+        // number's country — the provider itself is on.
+        'operation-not-allowed' =>
+          "We can't send codes to this number's region yet.",
+        // Carry the code: a bare "something went wrong" is undiagnosable
+        // from a TestFlight report.
+        _ => 'Something went wrong (${e.code}). Try again.',
       };
     });
   }
