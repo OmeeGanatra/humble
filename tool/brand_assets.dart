@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 const paper = Color(0xFFFAF5EF);
 const wine = Color(0xFF9E3B54);
 const wineDeep = Color(0xFF7C2C42);
+const darkInk = Color(0xFFF4EDE5);
 
 Future<void> loadGeorgia() async {
   final file = File('/System/Library/Fonts/Supplemental/Georgia.ttf');
@@ -125,6 +126,29 @@ void main() {
       final canvas = Canvas(rec);
       drawMark(canvas, 1600, 520, 'humble', 240, ink: wineDeep, bg: bg);
       await savePng(rec.endRecording(), 1600, 520, name);
+    }
+
+    // Launch images, written straight into the iOS asset catalog. Drawn on
+    // transparency so the storyboard's LaunchBackground colour (which has
+    // its own dark variant) shows through; the ink switches with it, so a
+    // dark-mode launch never flashes a light screen before the app.
+    const launchDir = 'ios/Runner/Assets.xcassets/LaunchImage.imageset';
+    for (final (suffix, ink) in [('', wineDeep), ('Dark', darkInk)]) {
+      for (final scale in [1, 2, 3]) {
+        final w = 280 * scale, h = 84 * scale;
+        final rec = ui.PictureRecorder();
+        final canvas = Canvas(rec);
+        drawMark(
+          canvas,
+          w.toDouble(),
+          h.toDouble(),
+          'humble',
+          46.0 * scale,
+          ink: ink,
+        );
+        final at = scale == 1 ? '' : '@${scale}x';
+        await savePng(rec.endRecording(), w, h, '$launchDir/LaunchImage$suffix$at.png');
+      }
     }
   });
 }
