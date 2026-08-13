@@ -13,15 +13,19 @@
 /// of shipping "[GRIEVANCE OFFICER NAME]" to production.
 abstract final class Legal {
   /// Full legal name of the appointed Grievance Officer.
-  static const grievanceOfficer = '';
+  static const grievanceOfficer = 'Omee Ganatra';
 
-  /// Monitored address that reaches the officer.
-  static const grievanceEmail = '';
+  /// Monitored address that reaches the officer. Published to every user
+  /// and in the privacy policy, so it will be scraped: worth moving to a
+  /// dedicated address before launch rather than a personal inbox.
+  static const grievanceEmail = 'ganatraomee@gmail.com';
 
   /// Postal address of the operating entity — required alongside the name.
   static const grievanceAddress = '';
 
   /// The entity that operates the service and is the data fiduciary.
+  /// Personal name if a sole proprietorship, the registered company name
+  /// otherwise — the two carry different liability, so it is not a guess.
   static const operatorName = '';
 
   /// Canonical, publicly reachable URL of the privacy policy. App Store
