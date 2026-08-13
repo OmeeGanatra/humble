@@ -83,6 +83,20 @@ fires on mutual rejection** — two left swipes.
    without a first move) and surfaced in UI; there is no server job to
    flip expired matches to CLOSED — they just become inert and removable.
 
+## Toolchain gotcha — SwiftPM deployment target
+
+Firebase needs iOS 15; the project targets 15.0 in every configuration.
+But Flutter generates `ios/Flutter/ephemeral/.../Package.swift` with its
+own hardcoded 13.0 minimum and only raises it to the project's target
+inside `flutter build` / `flutter run`
+(`SwiftPackageManager.updateMinimumDeployment`, called from `ios/mac.dart`
+— never from `flutter pub get`). So a bare `pub get` leaves 13.0 behind
+and the next **Xcode-driven** build fails on all four Firebase products.
+`tool/xcode_spm_platform.sh` raises it back; it is wired as a scheme
+pre-action, and can be run by hand to avoid the one failed build (Xcode
+resolves the package graph before pre-actions land). Flutter-driven
+builds were never affected.
+
 ## Blaze unlocks (code already written, deploys with one command)
 
 - `functions/` — `moderatePhoto`: Storage finalize → Vision SafeSearch →
