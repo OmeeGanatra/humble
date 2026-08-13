@@ -1,0 +1,101 @@
+# Humble standalone — stack decisions
+
+The spec (`../docs/HUMBLE.md`) was written for a dating layer *inside* beep.
+The user's directive turned it into a standalone iOS app on **Flutter +
+Firebase**; this file records how each spec demand maps onto that stack and
+every deviation the stack forced. The mechanic is unchanged: **a match
+fires on mutual rejection** — two left swipes.
+
+## Architecture
+
+- **Firebase project `humble-app-bedca`** (asia-south1). Auth (email/
+  password), Firestore, Storage (pending Blaze), Cloud Functions (pending
+  Blaze).
+- **No app server.** Enforcement lives in `firestore.rules` — the client is
+  untrusted by construction. 31 emulator tests (`rules-tests/`) prove the
+  hard rules; they run offline in CI (needs JDK 21+ for the emulator).
+- **Match evaluation** — spec says "server-side and idempotent." Here the
+  *rules* are the server: a match document can only be created when both
+  swipe docs exist and both say LEFT (validated by system `get()`s, which
+  callers cannot read), the doc id is the sorted uid pair, and create-only
+  semantics make simultaneous swipes produce exactly one row. The client
+  "attempts" the create after every left swipe; denial is the ordinary
+  case, success IS the match event. RIGHT-RIGHT cannot create anything.
+- **18+** — birthdate written once into `private/{uid}` (owner-readable
+  only, immutable, deletable only after revocation); rules do timestamp
+  math (6575 days) on every dating action, and the public card age is
+  bounds-checked against the same birthdate so nobody lies more than a
+  hair.
+- **Location** — precise coordinates never leave the device. The profile
+  stores one geohash5 cell (~4.9 km). Distance buckets (`nearby / 5–15 km /
+  15+ km`) are computed from *cell centers* and frozen into the deck card.
+  There is nothing finer in the database to leak, recompute, or subpoena.
+- **Photos** — Storage uploads land as `PENDING` docs; only the moderation
+  Function (admin SDK) can flip `LIVE`; other users can only read `LIVE`.
+  Moderation-before-visibility is structural, not procedural.
+- **Chat** — Firestore subcollection, live via snapshots. Text only,
+  1000-char cap, members only, OPEN matches only, silenced by blocks and
+  by expiry (24 h to the first move, derived from `createdAt`).
+- **Blocks** — permanent documents with no delete rule at all. Kill deck,
+  match creation, and messaging in both directions.
+- **Reports** — write-only queue; the IT Rules SLA clock (ack 24 h /
+  resolve 15 d) derives from the server-stamped `createdAt`. Nobody can
+  read reports from the client; review happens in the console.
+- **DPDP** — consent version + server timestamp logged at grant;
+  revocation (a) strips eligibility instantly (every rule checks it) and
+  (b) unlocks the purge path: profile, swipes, photos, own messages,
+  counters, private doc, then the Auth account itself.
+
+## Deviations from the spec (each forced by Spark-plan Firebase)
+
+1. **Swipe limit is fixed-window UTC-daily, not rolling 24 h.** Rules cap a
+   per-day counter at 50 and require +1 increments, but a hacked client
+   could skip the counter write. Hard rolling enforcement needs Cloud
+   Functions (Blaze). The honest client enforces it faithfully.
+2. **Chat rate limiting is client-side** (2 s send throttle + rules length
+   caps). Server-side rate limiting needs Functions.
+3. **Distance buckets are `<5 / 5–15 / 15+ km`** — the spec's `<2 / 2–5`
+   split is unreachable from ~5 km cells, and that coarseness is the
+   feature: the app cannot leak what it does not know.
+4. **Deck building is client-side** (geohash-prefix queries + local
+   filtering). A user who reverse-engineers the app could read eligible
+   profiles outside their radius — the same class of data the deck already
+   shows them, never anything finer than name/card/cell. Reverse-block
+   pre-filtering also isn't possible client-side (you can't read who
+   blocked you) — rules still make all contact impossible; blocked users
+   may merely *see* a card that can never be swiped into anything, and
+   when the rules refuse that swipe the client hides the card for the
+   session and moves on.
+5. **Text moderation is client-side length/shape caps + report/block.**
+   Full server text screening joins the Functions phase.
+6. **Match expiry is enforced at the message rule** (no messages after 24 h
+   without a first move) and surfaced in UI; there is no server job to
+   flip expired matches to CLOSED — they just become inert and removable.
+
+## Blaze unlocks (code already written, deploys with one command)
+
+- `functions/` — `moderatePhoto`: Storage finalize → Vision SafeSearch →
+  LIVE/REJECTED (+object delete). `firebase deploy --only functions`.
+- `storage.rules` — Storage bucket rules gate photo reads on the Firestore
+  LIVE doc (cross-service get). `firebase deploy --only storage`.
+
+## Explicitly not built (spec hard lines)
+
+- Paid boosts, SuperSwipe/Spotlight equivalents — "any purchase that
+  affects another user's experience" is banned, and stays banned.
+- Video chat, photo verification, payments — spec: later phases.
+- Any reward that escalates contact volume.
+
+## User-side steps
+
+1. **Enable Email/Password auth** — Firebase console → Authentication →
+   Get started → Email/Password → Enable. (The public API for this is
+   Identity Platform, which needs billing; the console click is free.)
+2. **Blaze plan** (when photos should go live) → then
+   `firebase deploy --only functions,storage` from `humble/`.
+3. **Grievance officer** — the same `[GRIEVANCE OFFICER NAME]` placeholder
+   as beep, in Settings → Legal & safety.
+4. **Naming rights** — "Humble" and the mutual-rejection premise come from
+   another performer's stand-up bit. Confirm rights or rename before any
+   public listing. (Bundle id `com.skykraft.humble` and all copy carry the
+   working title.)

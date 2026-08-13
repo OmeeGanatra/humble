@@ -1,0 +1,661 @@
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/geo.dart';
+
+/// Bump when the consent copy changes; the version a user accepted is
+/// logged with a server timestamp (DPDP).
+const consentVersion = 'humble-consent-2026-08-13';
+
+final _db = FirebaseFirestore.instance;
+final _auth = FirebaseAuth.instance;
+
+String get myUid => _auth.currentUser!.uid;
+
+// ---------------------------------------------------------------------------
+// models
+
+class DatingProfile {
+  const DatingProfile({
+    required this.uid,
+    required this.name,
+    required this.age,
+    required this.gender,
+    required this.seeking,
+    required this.bio,
+    required this.prompts,
+    required this.interests,
+    required this.intention,
+    required this.cell,
+    required this.radiusKm,
+    required this.hideDistance,
+    required this.active,
+    this.heightCm,
+    this.work,
+    this.education,
+    this.primaryPhoto,
+  });
+
+  final String uid;
+  final String name;
+  final int age;
+  final String gender; // W | M | NB
+  final List<String> seeking;
+  final String bio;
+  final List<Map<String, String>> prompts;
+  final List<String> interests;
+  final String intention;
+  final String cell;
+  final int radiusKm;
+  final bool hideDistance;
+  final bool active;
+  final int? heightCm;
+  final String? work;
+  final String? education;
+  final String? primaryPhoto;
+
+  static DatingProfile fromDoc(String uid, Map<String, dynamic> d) =>
+      DatingProfile(
+        uid: uid,
+        name: d['name'] as String,
+        age: d['age'] as int,
+        gender: d['gender'] as String,
+        seeking: [...(d['seeking'] as List).cast<String>()],
+        bio: d['bio'] as String? ?? '',
+        prompts: [
+          for (final p in d['prompts'] as List? ?? [])
+            {
+              'q': (p as Map)['q'] as String,
+              'a': p['a'] as String,
+            },
+        ],
+        interests: [...(d['interests'] as List? ?? []).cast<String>()],
+        intention: d['intention'] as String,
+        cell: d['cell'] as String,
+        radiusKm: d['radiusKm'] as int,
+        hideDistance: d['hideDistance'] as bool,
+        active: d['active'] as bool,
+        heightCm: d['heightCm'] as int?,
+        work: d['work'] as String?,
+        education: d['education'] as String?,
+        primaryPhoto: d['primaryPhoto'] as String?,
+      );
+
+  Map<String, dynamic> toDoc() => {
+        'name': name,
+        'age': age,
+        'gender': gender,
+        'seeking': seeking,
+        'bio': bio,
+        'prompts': prompts,
+        'interests': interests,
+        'intention': intention,
+        'cell': cell,
+        'radiusKm': radiusKm,
+        'hideDistance': hideDistance,
+        'active': active,
+        if (heightCm != null) 'heightCm': heightCm,
+        if (work != null && work!.isNotEmpty) 'work': work,
+        if (education != null && education!.isNotEmpty) 'education': education,
+        if (primaryPhoto != null) 'primaryPhoto': primaryPhoto,
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+
+  static const intentions = {
+    'RELATIONSHIP': 'A relationship',
+    'CASUAL': 'Something casual',
+    'FRIENDS': 'New friends',
+    'FIGURING_OUT': 'Figuring it out',
+  };
+}
+
+class DeckCard {
+  const DeckCard({required this.profile, required this.bucket});
+  final DatingProfile profile;
+
+  /// Frozen at deck build from coarse cells — never recomputed live.
+  final String bucket;
+}
+
+class HumbleMatch {
+  const HumbleMatch({
+    required this.id,
+    required this.users,
+    required this.status,
+    required this.createdAt,
+    required this.names,
+    required this.photos,
+    this.firstMoveAt,
+    this.closedBy,
+  });
+
+  final String id;
+  final List<String> users;
+  final String status;
+  final DateTime createdAt;
+  final Map<String, String> names;
+  final Map<String, String> photos;
+  final DateTime? firstMoveAt;
+  final String? closedBy;
+
+  String get otherUid => users.firstWhere((u) => u != myUid);
+  String get otherName => names[otherUid] ?? 'Someone';
+  String? get otherPhoto => photos[otherUid];
+  bool get open => status == 'OPEN';
+  DateTime get expiresAt => createdAt.add(const Duration(hours: 24));
+  bool get expired =>
+      firstMoveAt == null && DateTime.now().isAfter(expiresAt);
+
+  static HumbleMatch fromDoc(String id, Map<String, dynamic> d) => HumbleMatch(
+        id: id,
+        users: [...(d['users'] as List).cast<String>()],
+        status: d['status'] as String,
+        createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+        names: {...?(d['names'] as Map?)?.cast<String, String>()},
+        photos: {...?(d['photos'] as Map?)?.cast<String, String>()},
+        firstMoveAt: (d['firstMoveAt'] as Timestamp?)?.toDate(),
+        closedBy: d['closedBy'] as String?,
+      );
+}
+
+class ChatMessage {
+  const ChatMessage({
+    required this.id,
+    required this.senderId,
+    required this.text,
+    required this.at,
+  });
+  final String id;
+  final String senderId;
+  final String text;
+  final DateTime at;
+}
+
+class PhotoItem {
+  const PhotoItem({
+    required this.id,
+    required this.path,
+    required this.status,
+    required this.order,
+  });
+  final String id;
+  final String path;
+  final String status; // PENDING | LIVE | REJECTED
+  final int order;
+}
+
+// ---------------------------------------------------------------------------
+// auth + eligibility state
+
+final authStateProvider = StreamProvider<User?>(
+  (ref) => _auth.authStateChanges(),
+);
+
+/// null while loading. (consented, hasProfile) drives routing.
+final gateProvider = FutureProvider<({bool consented, bool hasProfile})>(
+  (ref) async {
+    ref.watch(authStateProvider);
+    if (_auth.currentUser == null) {
+      return (consented: false, hasProfile: false);
+    }
+    final results = await Future.wait([
+      _db.doc('private/$myUid').get(),
+      _db.doc('profiles/$myUid').get(),
+    ]);
+    final private = results[0].data();
+    final consented = private != null && !private.containsKey('revokedAt');
+    return (consented: consented, hasProfile: results[1].exists);
+  },
+);
+
+// ---------------------------------------------------------------------------
+// consent + private doc
+
+abstract final class ConsentRepo {
+  /// One write records DOB + the exact consent version accepted, stamped
+  /// with server time. Rules refuse under-18 birthdates outright.
+  static Future<void> grant(DateTime birthDate) =>
+      _db.doc('private/$myUid').set({
+        'birthDate': Timestamp.fromDate(birthDate),
+        'consentVersion': consentVersion,
+        'consentAt': FieldValue.serverTimestamp(),
+      });
+
+  static Future<void> revoke() => _db.doc('private/$myUid').update({
+        'revokedAt': FieldValue.serverTimestamp(),
+      });
+
+  /// Read-only view of the immutable DOB, for computing the display age.
+  static Future<DateTime?> birthDate() async {
+    final snap = await _db.doc('private/$myUid').get();
+    return (snap.data()?['birthDate'] as Timestamp?)?.toDate();
+  }
+
+  /// DPDP purge: everything of mine — own messages first, while the
+  /// post-revocation read window is open — then the private doc, then the
+  /// account itself. Blocks stay (safety), matches close rather than
+  /// vanish for the counterpart.
+  static Future<void> purgeAndDelete() async {
+    final uid = myUid;
+    final matches = await _db
+        .collection('matches')
+        .where('users', arrayContains: uid)
+        .get();
+    // Own messages, from every match — open or closed. Must precede the
+    // private-doc delete: revokedAt is what authorizes these reads/deletes.
+    for (final m in matches.docs) {
+      final mine = await _db
+          .collection('matches/${m.id}/messages')
+          .where('senderId', isEqualTo: uid)
+          .get();
+      await Future.wait([for (final d in mine.docs) d.reference.delete()]);
+    }
+    await Future.wait([
+      for (final m in matches.docs)
+        if (m.data()['status'] == 'OPEN')
+          m.reference.update({'status': 'CLOSED', 'closedBy': uid}),
+    ]);
+    for (final s
+        in (await _db.collection('swipes/$uid/out').get()).docs) {
+      await s.reference.delete();
+    }
+    for (final p
+        in (await _db.collection('photos/$uid/items').get()).docs) {
+      await FirebaseStorage.instance
+          .ref((p.data()['path'] as String))
+          .delete()
+          .catchError((_) {});
+      await p.reference.delete();
+    }
+    for (final l in (await _db.collection('limits/$uid/days').get()).docs) {
+      await l.reference.delete();
+    }
+    await _db.doc('profiles/$uid').delete().catchError((_) {});
+    await _db.doc('private/$uid').delete();
+    await _auth.currentUser!.delete();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// profile
+
+final myProfileProvider = StreamProvider<DatingProfile?>((ref) {
+  ref.watch(authStateProvider);
+  if (_auth.currentUser == null) return const Stream.empty();
+  return _db.doc('profiles/$myUid').snapshots().map(
+        (s) => s.exists ? DatingProfile.fromDoc(s.id, s.data()!) : null,
+      );
+});
+
+abstract final class ProfileRepo {
+  static Future<void> save(DatingProfile p) =>
+      _db.doc('profiles/${p.uid}').set(p.toDoc());
+}
+
+// ---------------------------------------------------------------------------
+// photos
+
+final myPhotosProvider = StreamProvider<List<PhotoItem>>((ref) {
+  ref.watch(authStateProvider);
+  if (_auth.currentUser == null) return const Stream.empty();
+  return _db.collection('photos/$myUid/items').snapshots().map((s) => [
+        for (final d in s.docs)
+          PhotoItem(
+            id: d.id,
+            path: d.data()['path'] as String,
+            status: d.data()['status'] as String,
+            order: d.data()['order'] as int? ?? 0,
+          ),
+      ]..sort((a, b) => a.order.compareTo(b.order)));
+});
+
+abstract final class PhotoRepo {
+  /// Upload then register PENDING — invisible to everyone else until the
+  /// moderation function stamps it LIVE.
+  static Future<void> upload(File file, int order) async {
+    final id = _db.collection('x').doc().id;
+    final path = 'photos/$myUid/$id';
+    await FirebaseStorage.instance.ref(path).putFile(file);
+    await _db.doc('photos/$myUid/items/$id').set({
+      'path': path,
+      'status': 'PENDING',
+      'order': order,
+      'at': FieldValue.serverTimestamp(),
+    });
+  }
+
+  static Future<void> remove(PhotoItem item) async {
+    await FirebaseStorage.instance.ref(item.path).delete().catchError((_) {});
+    await _db.doc('photos/$myUid/items/${item.id}').delete();
+  }
+
+  static Future<List<PhotoItem>> liveOf(String uid) async {
+    final snap = await _db
+        .collection('photos/$uid/items')
+        .where('status', isEqualTo: 'LIVE')
+        .get();
+    return [
+      for (final d in snap.docs)
+        PhotoItem(
+          id: d.id,
+          path: d.data()['path'] as String,
+          status: 'LIVE',
+          order: d.data()['order'] as int? ?? 0,
+        ),
+    ]..sort((a, b) => a.order.compareTo(b.order));
+  }
+
+  static Future<String> url(String path) =>
+      FirebaseStorage.instance.ref(path).getDownloadURL();
+}
+
+// ---------------------------------------------------------------------------
+// deck
+
+/// Local-only discovery filters (never synced; the deck is client-built).
+final deckFiltersProvider =
+    StateProvider<({int ageMin, int ageMax})>((_) => (ageMin: 18, ageMax: 99));
+
+/// Uids whose swipe the rules refused this session — usually someone who
+/// blocked me, which the deck cannot see coming (you can't read who blocked
+/// you). Hidden locally so the same unswipeable card doesn't resurface on
+/// every rebuild. Resets on auth change.
+final deckHiddenProvider = StateProvider<Set<String>>((ref) {
+  ref.watch(authStateProvider);
+  return {};
+});
+
+final deckProvider = FutureProvider.autoDispose<List<DeckCard>>((ref) async {
+  final mine = ref.watch(myProfileProvider).valueOrNull;
+  if (mine == null || !mine.active) return [];
+  final filters = ref.watch(deckFiltersProvider);
+  final hidden = ref.watch(deckHiddenProvider);
+
+  // Search space: enough precision-4 cells (0.17578° tall ≈ 19.6 km,
+  // 0.35156° wide ≈ 39 km · cos lat) around mine that my radius (+ slack)
+  // is covered in every direction from anywhere inside my cell. Stepping
+  // by exact cell sizes in degrees means no row or column is ever skipped
+  // at any latitude; the column clamp only caps fan-out near the poles.
+  // Distance filtering below uses coarse cell centers only.
+  final center = geohashCenter(mine.cell);
+  const cellLatDeg = 180 / 1024;
+  const cellLngDeg = 360 / 1024;
+  final reachKm = mine.radiusKm + 3.5; // slack: half a cell diagonal
+  final rows = (reachKm / (cellLatDeg * 111.32)).ceil();
+  final cols = math.min(
+    5,
+    (reachKm / (cellLngDeg * 111.32 * math.cos(center.lat * math.pi / 180)))
+        .ceil(),
+  );
+  final prefixes = <String>{};
+  for (var dy = -rows; dy <= rows; dy++) {
+    for (var dx = -cols; dx <= cols; dx++) {
+      prefixes.add(geohashEncode(
+        (center.lat + dy * cellLatDeg).clamp(-90.0, 90.0),
+        (center.lng + dx * cellLngDeg + 540.0) % 360.0 - 180.0,
+        precision: 4,
+      ));
+    }
+  }
+
+  final swiped = {
+    for (final d in (await _db.collection('swipes/$myUid/out').get()).docs)
+      d.id,
+  };
+  final blocked = {
+    for (final d in (await _db.collection('blocks/$myUid/list').get()).docs)
+      d.id,
+  };
+
+  final cards = <DeckCard>[];
+  for (final prefix in prefixes) {
+    final snap = await _db
+        .collection('profiles')
+        .where('active', isEqualTo: true)
+        .orderBy('cell')
+        .startAt([prefix]).endAt(['$prefix\uf8ff']).get();
+    for (final d in snap.docs) {
+      if (d.id == myUid ||
+          swiped.contains(d.id) ||
+          blocked.contains(d.id) ||
+          hidden.contains(d.id)) {
+        continue;
+      }
+      final DatingProfile p;
+      try {
+        p = DatingProfile.fromDoc(d.id, d.data());
+      } catch (_) {
+        // Rules validate profile shape, but one malformed document —
+        // legacy or otherwise — must never take the whole deck down.
+        continue;
+      }
+      final mutualSeek =
+          mine.seeking.contains(p.gender) && p.seeking.contains(mine.gender);
+      if (!mutualSeek) continue;
+      if (p.age < filters.ageMin || p.age > filters.ageMax) continue;
+      final km = cellDistanceKm(mine.cell, p.cell);
+      final radius = math.min(mine.radiusKm, p.radiusKm).toDouble();
+      if (km > radius + 3.5) continue;
+      cards.add(DeckCard(profile: p, bucket: distanceBucket(mine.cell, p.cell)));
+    }
+  }
+  cards.shuffle(math.Random());
+  return cards;
+});
+
+// ---------------------------------------------------------------------------
+// swipes + the mutual-left attempt
+
+const swipeDailyLimit = 50;
+
+final swipesTodayProvider = FutureProvider.autoDispose<int>((ref) async {
+  final day = DateTime.now().toUtc().toIso8601String().substring(0, 10);
+  final snap = await _db.doc('limits/$myUid/days/$day').get();
+  return (snap.data()?['count'] as int?) ?? 0;
+});
+
+sealed class SwipeOutcome {
+  const SwipeOutcome();
+}
+
+class SwipeDone extends SwipeOutcome {
+  const SwipeDone();
+}
+
+class SwipeLimited extends SwipeOutcome {
+  const SwipeLimited();
+}
+
+/// The rules refused the swipe outright — they blocked me, purged their
+/// account since the deck was built, or my own eligibility lapsed. The
+/// card should be dropped for the session; nothing was written.
+class SwipeDenied extends SwipeOutcome {
+  const SwipeDenied();
+}
+
+class SwipeMatched extends SwipeOutcome {
+  const SwipeMatched(this.match);
+  final HumbleMatch match;
+}
+
+abstract final class SwipeRepo {
+  /// Swipe, then — LEFT only — attempt the match create. The attempt is
+  /// the protocol: rules allow it only when the other LEFT already exists,
+  /// so success IS the mutual-rejection event. Denial tells us nothing we
+  /// didn't already legitimately know.
+  static Future<SwipeOutcome> swipe(
+    DatingProfile mine,
+    DeckCard card, {
+    required bool left,
+  }) async {
+    final day = DateTime.now().toUtc().toIso8601String().substring(0, 10);
+    final counter = _db.doc('limits/$myUid/days/$day');
+    try {
+      await _db.runTransaction((tx) async {
+        final snap = await tx.get(counter);
+        final count = (snap.data()?['count'] as int?) ?? 0;
+        if (count >= swipeDailyLimit) {
+          throw const _LimitReached();
+        }
+        if (snap.exists) {
+          tx.update(counter, {'count': count + 1});
+        } else {
+          tx.set(counter, {'count': 1});
+        }
+        tx.set(_db.doc('swipes/$myUid/out/${card.profile.uid}'), {
+          'dir': left ? 'L' : 'R',
+          'at': FieldValue.serverTimestamp(),
+        });
+      });
+    } on _LimitReached {
+      return const SwipeLimited();
+    } on FirebaseException catch (e) {
+      // A rules denial is an expected state (they blocked me, or the target
+      // vanished) and must never brick the deck; anything else — network,
+      // unavailable — propagates for the UI to surface.
+      if (e.code == 'permission-denied') return const SwipeDenied();
+      rethrow;
+    }
+    if (!left) return const SwipeDone();
+
+    final ids = [myUid, card.profile.uid]..sort();
+    final pair = ids.join('_');
+    final doc = _db.doc('matches/$pair');
+    final payload = {
+      'users': ids,
+      'status': 'OPEN',
+      'createdAt': FieldValue.serverTimestamp(),
+      'names': {myUid: mine.name, card.profile.uid: card.profile.name},
+      'photos': {
+        if (mine.primaryPhoto != null) myUid: mine.primaryPhoto!,
+        if (card.profile.primaryPhoto != null)
+          card.profile.uid: card.profile.primaryPhoto!,
+      },
+    };
+    try {
+      await doc.set(payload);
+    } on FirebaseException {
+      // Not mutual (yet), or we lost the create race. If the doc is
+      // readable, we're in it — the race loser still gets the celebration.
+      try {
+        final existing = await doc.get();
+        if (!existing.exists) return const SwipeDone();
+        return SwipeMatched(HumbleMatch.fromDoc(pair, existing.data()!));
+      } on FirebaseException {
+        return const SwipeDone();
+      }
+    }
+    final created = await doc.get();
+    return SwipeMatched(HumbleMatch.fromDoc(pair, created.data()!));
+  }
+}
+
+class _LimitReached implements Exception {
+  const _LimitReached();
+}
+
+// ---------------------------------------------------------------------------
+// matches + chat
+
+final matchesProvider = StreamProvider<List<HumbleMatch>>((ref) {
+  ref.watch(authStateProvider);
+  if (_auth.currentUser == null) return const Stream.empty();
+  return _db
+      .collection('matches')
+      .where('users', arrayContains: myUid)
+      .orderBy('createdAt', descending: true)
+      .snapshots()
+      .map((s) {
+    final out = <HumbleMatch>[];
+    for (final d in s.docs) {
+      try {
+        out.add(HumbleMatch.fromDoc(d.id, d.data()));
+      } catch (_) {
+        // One malformed match doc must never blank the whole list.
+      }
+    }
+    return out;
+  });
+});
+
+final messagesProvider = StreamProvider.autoDispose
+    .family<List<ChatMessage>, String>((ref, matchId) => _db
+        .collection('matches/$matchId/messages')
+        .orderBy('at', descending: true)
+        .limit(200)
+        .snapshots()
+        .map((s) => [
+              for (final d in s.docs)
+                ChatMessage(
+                  id: d.id,
+                  senderId: d.data()['senderId'] as String,
+                  text: d.data()['text'] as String,
+                  at: (d.data()['at'] as Timestamp?)?.toDate() ??
+                      DateTime.now(),
+                ),
+            ]));
+
+abstract final class MatchRepo {
+  static Future<void> send(HumbleMatch match, String text) async {
+    if (match.firstMoveAt == null) {
+      // Stamp the first move so the 24h clock stops; rules accept it once.
+      await _db
+          .doc('matches/${match.id}')
+          .update({'firstMoveAt': FieldValue.serverTimestamp()}).catchError(
+              (_) {});
+    }
+    await _db.collection('matches/${match.id}/messages').add({
+      'senderId': myUid,
+      'text': text.trim(),
+      'at': FieldValue.serverTimestamp(),
+    });
+  }
+
+  static Future<void> close(HumbleMatch match) =>
+      _db.doc('matches/${match.id}').update({
+        'status': 'CLOSED',
+        'closedBy': myUid,
+      });
+}
+
+// ---------------------------------------------------------------------------
+// blocks + reports
+
+abstract final class SafetyRepo {
+  /// Block = permanent both-ways removal. Any open match closes with it.
+  static Future<void> block(String uid) async {
+    await _db.doc('blocks/$myUid/list/$uid').set({
+      'at': FieldValue.serverTimestamp(),
+    });
+    final ids = [myUid, uid]..sort();
+    final match = await _db.doc('matches/${ids.join('_')}').get();
+    if (match.exists && match.data()!['status'] == 'OPEN') {
+      await MatchRepo.close(HumbleMatch.fromDoc(match.id, match.data()!));
+    }
+  }
+
+  /// Report with the last few messages as context; block applies with it.
+  /// The IT Rules SLA clock derives from the server-stamped createdAt.
+  static Future<void> report({
+    required String uid,
+    required String reason,
+    String detail = '',
+    List<String> context = const [],
+  }) async {
+    await _db.collection('reports').add({
+      'reporterId': myUid,
+      'reportedId': uid,
+      'reason': reason,
+      'detail': detail,
+      'context': context.take(10).toList(),
+      'status': 'OPEN',
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    await block(uid);
+  }
+}

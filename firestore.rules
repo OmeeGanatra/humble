@@ -1,0 +1,324 @@
+rules_version = '2';
+
+// HUMBLE — every hard rule from docs/HUMBLE.md that can live server-side
+// lives HERE. The app is untrusted; these rules are the enforcement.
+//
+// Invariants:
+//   * 18+ enforced by timestamp math against private/{uid}.birthDate, and
+//     the public age field is bounds-checked against the same birthDate.
+//   * A match document can ONLY be created when BOTH swipe docs exist and
+//     both are LEFT. RIGHT-RIGHT and mixed pairs cannot produce a match.
+//   * Match ids are the sorted uid pair — create-only + deterministic id
+//     makes simultaneous swipes idempotent and re-matching impossible.
+//   * Blocks are permanent (no delete) and kill matching + messaging in
+//     both directions.
+//   * Messages: text only, participants only, only while the match is OPEN
+//     and either unexpired or already opened by a first move.
+//   * Photos: clients can only create PENDING photo docs; only moderation
+//     (admin SDK) can flip them LIVE; other users can read LIVE only —
+//     moderation-before-visibility, enforced structurally.
+//   * Nobody can read anyone's swipes, private doc, or reports.
+//   * Precise location never exists in Firestore — profiles carry a coarse
+//     geohash5 cell only (~5 km), so there is nothing finer to leak.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- helpers -------------------------------------------------------
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+
+    function myPrivate() {
+      return get(/databases/$(database)/documents/private/$(me())).data;
+    }
+    // 18 years, counted strictly: 6575 days always covers an 18-year span.
+    function bornAdult(birth) {
+      return birth is timestamp
+        && birth <= request.time - duration.value(6575, 'd');
+    }
+    function amAdult() { return bornAdult(myPrivate().birthDate); }
+    function amConsented() {
+      return myPrivate().consentVersion is string
+        && !('revokedAt' in myPrivate());
+    }
+    function amEligible() { return signedIn() && amAdult() && amConsented(); }
+
+    function blocked(a, b) {
+      return exists(/databases/$(database)/documents/blocks/$(a)/list/$(b))
+        || exists(/databases/$(database)/documents/blocks/$(b)/list/$(a));
+    }
+    function swipeOf(actor, target) {
+      return get(/databases/$(database)/documents/swipes/$(actor)/out/$(target)).data;
+    }
+    function textOk(s, max) {
+      return s is string && s.size() > 0 && s.size() <= max;
+    }
+    // Public age must agree with the private DOB to within calendar slack:
+    // 365-day years on the lower bound, 366-day on the upper, so leap-day
+    // ambiguity is tolerated but nobody strays more than ~a year.
+    function ageHonest(age) {
+      return age is int && age >= 18 && age <= 99
+        && myPrivate().birthDate <= request.time - duration.value(age * 365, 'd')
+        && myPrivate().birthDate >= request.time - duration.value((age + 1) * 366, 'd');
+    }
+
+    // ---- private/{uid}: DOB + consent log. Owner only, ever. -----------
+    match /private/{uid} {
+      allow read: if signedIn() && me() == uid;
+      allow create: if signedIn() && me() == uid
+        && bornAdult(request.resource.data.birthDate)
+        && textOk(request.resource.data.consentVersion, 40)
+        && request.resource.data.consentAt == request.time
+        && request.resource.data.keys().hasOnly(
+             ['birthDate', 'consentVersion', 'consentAt']);
+      // Updates may revoke (add revokedAt) or re-consent, never edit DOB.
+      allow update: if signedIn() && me() == uid
+        && request.resource.data.birthDate == resource.data.birthDate
+        && request.resource.data.keys().hasOnly(
+             ['birthDate', 'consentVersion', 'consentAt', 'revokedAt']);
+      // Full purge is the DPDP path: allowed only after revocation.
+      allow delete: if signedIn() && me() == uid
+        && 'revokedAt' in resource.data;
+    }
+
+    // ---- profiles/{uid}: the public dating card. -----------------------
+    // Coarse cell only. Readable only by eligible (adult, consented) users.
+    match /profiles/{uid} {
+      // Rules cannot loop, so bounded lists are checked element-by-element;
+      // index i past the end is vacuously fine. Every byte of this document
+      // renders on strangers' screens — nothing may be unbounded or untyped,
+      // and a malformed element must never reach (and crash) other clients.
+      function promptOk(l, i) {
+        return l.size() <= i || (
+          l[i] is map
+          && l[i].keys().hasAll(['q', 'a']) && l[i].keys().hasOnly(['q', 'a'])
+          && textOk(l[i].q, 80) && textOk(l[i].a, 160)
+        );
+      }
+      function tagOk(l, i) { return l.size() <= i || textOk(l[i], 30); }
+      function seekOk(l, i) { return l.size() <= i || l[i] in ['W', 'M', 'NB']; }
+      function optTextOk(d, k, max) { return !(k in d) || textOk(d[k], max); }
+      function shapeOk(d) {
+        return textOk(d.name, 40)
+          && ageHonest(d.age)
+          && d.gender in ['W', 'M', 'NB']
+          && d.seeking is list && d.seeking.size() >= 1 && d.seeking.size() <= 3
+          && seekOk(d.seeking, 0) && seekOk(d.seeking, 1) && seekOk(d.seeking, 2)
+          && (d.bio == '' || textOk(d.bio, 400))
+          && d.prompts is list && d.prompts.size() <= 3
+          && promptOk(d.prompts, 0) && promptOk(d.prompts, 1)
+          && promptOk(d.prompts, 2)
+          && d.interests is list && d.interests.size() <= 8
+          && tagOk(d.interests, 0) && tagOk(d.interests, 1)
+          && tagOk(d.interests, 2) && tagOk(d.interests, 3)
+          && tagOk(d.interests, 4) && tagOk(d.interests, 5)
+          && tagOk(d.interests, 6) && tagOk(d.interests, 7)
+          && d.intention in ['RELATIONSHIP', 'CASUAL', 'FRIENDS', 'FIGURING_OUT']
+          && d.cell is string && d.cell.matches('[0-9b-hjkmnp-z]{5}')
+          && d.radiusKm in [10, 25, 50]
+          && d.hideDistance is bool
+          && d.active is bool
+          && (!('heightCm' in d)
+              || (d.heightCm is int && d.heightCm >= 100 && d.heightCm <= 250))
+          && optTextOk(d, 'work', 60)
+          && optTextOk(d, 'education', 60)
+          && (!('primaryPhoto' in d)
+              || (d.primaryPhoto is string
+                  && d.primaryPhoto.matches('photos/' + uid + '/[A-Za-z0-9]+')))
+          && d.updatedAt == request.time
+          && d.keys().hasOnly(
+               ['name', 'age', 'gender', 'seeking', 'bio', 'prompts',
+                'interests', 'intention', 'heightCm', 'work', 'education',
+                'cell', 'radiusKm', 'hideDistance', 'active',
+                'primaryPhoto', 'updatedAt']);
+      }
+      allow read: if signedIn() && (me() == uid || amEligible());
+      allow create, update: if signedIn() && me() == uid
+        && amEligible()
+        && shapeOk(request.resource.data);
+      // Purge path (revocation/deletion) — after revoke, eligibility is
+      // gone, so deletion checks ownership + revocation only.
+      allow delete: if signedIn() && me() == uid
+        && 'revokedAt' in myPrivate();
+    }
+
+    // ---- photos/{uid}/items/{photoId}: moderation-gated gallery. -------
+    // Client uploads to Storage then creates a PENDING doc. Only the
+    // moderation function (admin SDK, bypasses rules) sets LIVE/REJECTED.
+    match /photos/{uid}/items/{photoId} {
+      allow read: if signedIn()
+        && (me() == uid || (amEligible() && resource.data.status == 'LIVE'));
+      allow create: if signedIn() && me() == uid
+        && amEligible()
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.path is string
+        && request.resource.data.path.matches('photos/' + uid + '/.*')
+        && request.resource.data.order is int
+        && request.resource.data.order >= 0 && request.resource.data.order < 6
+        && request.resource.data.at == request.time
+        && request.resource.data.keys().hasOnly(['path', 'status', 'order', 'at']);
+      // Owner may reorder; status and path are untouchable by clients.
+      allow update: if signedIn() && me() == uid
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.path == resource.data.path
+        && request.resource.data.at == resource.data.at
+        && request.resource.data.order is int
+        && request.resource.data.order >= 0 && request.resource.data.order < 6
+        && request.resource.data.keys().hasOnly(['path', 'status', 'order', 'at']);
+      allow delete: if signedIn() && me() == uid;
+    }
+
+    // ---- swipes/{uid}/out/{target}: write-once, owner-only. ------------
+    // Nobody can read another user's swipes — match rules use system get().
+    match /swipes/{uid}/out/{target} {
+      allow read: if signedIn() && me() == uid;
+      allow create: if signedIn() && me() == uid
+        && amEligible()
+        && uid != target
+        && request.resource.data.dir in ['L', 'R']
+        && request.resource.data.at == request.time
+        && request.resource.data.keys().hasOnly(['dir', 'at'])
+        && exists(/databases/$(database)/documents/profiles/$(target))
+        && !blocked(uid, target);
+      // No update, no delete: swipes are permanent — except full purge.
+      allow delete: if signedIn() && me() == uid
+        && 'revokedAt' in myPrivate();
+    }
+
+    // ---- limits/{uid}/days/{day}: daily swipe counter (soft cap). ------
+    match /limits/{uid}/days/{day} {
+      allow read: if signedIn() && me() == uid;
+      allow create: if signedIn() && me() == uid
+        && request.resource.data.count == 1
+        && request.resource.data.keys().hasOnly(['count']);
+      allow update: if signedIn() && me() == uid
+        && request.resource.data.count == resource.data.count + 1
+        && request.resource.data.count <= 50
+        && request.resource.data.keys().hasOnly(['count']);
+      allow delete: if signedIn() && me() == uid
+        && 'revokedAt' in myPrivate();
+    }
+
+    // ---- matches/{lo_hi}: born ONLY from mutual LEFT. ------------------
+    match /matches/{pair} {
+      function members() { return resource.data.users; }
+      function newMembers() { return request.resource.data.users; }
+      // The denormalized card data is as constrained as the profile it
+      // mirrors: both members' names, each a bounded string; photos are
+      // optional but may only reference the pictured member's own Storage
+      // namespace — no borrowing someone else's face.
+      function nameOk(m, u) { return textOk(m[u], 40); }
+      function photoRefOk(m, u) {
+        return !(u in m) || (
+          m[u] is string && m[u].matches('photos/' + u + '/[A-Za-z0-9]+')
+        );
+      }
+
+      allow read: if signedIn() && me() in members();
+
+      // The whole product in one rule: deterministic sorted-pair id,
+      // caller is a member, both swipes exist, both are LEFT, no block.
+      // expiresAt bakes in the 24h first-move window at birth.
+      allow create: if signedIn()
+        && amEligible()
+        && newMembers().size() == 2
+        && me() in newMembers()
+        && newMembers()[0] < newMembers()[1]
+        && pair == newMembers()[0] + '_' + newMembers()[1]
+        && swipeOf(newMembers()[0], newMembers()[1]).dir == 'L'
+        && swipeOf(newMembers()[1], newMembers()[0]).dir == 'L'
+        && !blocked(newMembers()[0], newMembers()[1])
+        && request.resource.data.status == 'OPEN'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.names.keys()
+             .hasOnly([newMembers()[0], newMembers()[1]])
+        && nameOk(request.resource.data.names, newMembers()[0])
+        && nameOk(request.resource.data.names, newMembers()[1])
+        && request.resource.data.photos.keys()
+             .hasOnly([newMembers()[0], newMembers()[1]])
+        && photoRefOk(request.resource.data.photos, newMembers()[0])
+        && photoRefOk(request.resource.data.photos, newMembers()[1])
+        && request.resource.data.keys().hasOnly(
+             ['users', 'status', 'createdAt', 'names', 'photos']);
+
+      // Two legal transitions, and diff() pins every other field — users,
+      // createdAt, names, photos — exactly as created:
+      //  - either member CLOSES (leave/unmatch); terminal, no re-match.
+      //  - a member stamps firstMoveAt once, before expiry (their first
+      //    message rides in the same batch).
+      allow update: if signedIn() && me() in members()
+        && (
+          (
+            resource.data.status == 'OPEN'
+            && request.resource.data.status == 'CLOSED'
+            && request.resource.data.closedBy == me()
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['status', 'closedBy'])
+          ) || (
+            resource.data.status == 'OPEN'
+            && !('firstMoveAt' in resource.data)
+            && request.resource.data.firstMoveAt == request.time
+            && request.time <= resource.data.createdAt + duration.value(24, 'h')
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['firstMoveAt'])
+          )
+        );
+
+      // ---- chat: text only, members only, OPEN + moved-or-unexpired. ---
+      match /messages/{msgId} {
+        function matchDoc() {
+          return get(/databases/$(database)/documents/matches/$(pair)).data;
+        }
+        // Members read while OPEN. A member who has revoked consent may
+        // also read CLOSED chats — solely so the purge path can enumerate
+        // their own messages to delete them; the window lasts only until
+        // their private doc (and account) disappear moments later.
+        allow read: if signedIn() && me() in matchDoc().users
+          && (matchDoc().status == 'OPEN' || 'revokedAt' in myPrivate());
+        allow create: if signedIn()
+          && me() in matchDoc().users
+          && matchDoc().status == 'OPEN'
+          && ('firstMoveAt' in matchDoc()
+              || request.time <= matchDoc().createdAt + duration.value(24, 'h'))
+          && request.resource.data.senderId == me()
+          && textOk(request.resource.data.text, 1000)
+          && request.resource.data.at == request.time
+          && request.resource.data.keys().hasOnly(['senderId', 'text', 'at'])
+          && !blocked(matchDoc().users[0], matchDoc().users[1]);
+        // Purge own messages after revocation; otherwise immutable.
+        allow delete: if signedIn()
+          && resource.data.senderId == me()
+          && 'revokedAt' in myPrivate();
+      }
+    }
+
+    // ---- blocks/{uid}/list/{target}: permanent, owner-writable. --------
+    match /blocks/{uid}/list/{target} {
+      allow read: if signedIn() && me() == uid;
+      allow create: if signedIn() && me() == uid
+        && uid != target
+        && request.resource.data.at == request.time
+        && request.resource.data.keys().hasOnly(['at']);
+      // No update, no delete: blocks are total and permanent.
+    }
+
+    // ---- reports: write-only queue. The IT Rules SLA clock (ack 24h,
+    // resolve 15d) derives from the server-stamped createdAt — stored
+    // fields could only ever restate it, so they don't exist to forge.
+    match /reports/{id} {
+      allow create: if signedIn()
+        && request.resource.data.reporterId == me()
+        && request.resource.data.reportedId is string
+        && request.resource.data.reportedId != me()
+        && textOk(request.resource.data.reason, 60)
+        && (request.resource.data.detail == '' || textOk(request.resource.data.detail, 1000))
+        && request.resource.data.context is list
+        && request.resource.data.context.size() <= 10
+        && request.resource.data.status == 'OPEN'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.keys().hasOnly(
+             ['reporterId', 'reportedId', 'reason', 'detail', 'context',
+              'status', 'createdAt']);
+      // Read/update/delete: nobody. Review happens via the admin console.
+    }
+  }
+}

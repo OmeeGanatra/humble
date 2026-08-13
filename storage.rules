@@ -1,0 +1,22 @@
+rules_version = '2';
+
+// Photo originals. Upload is owner-only and capped; reads require either
+// ownership or a LIVE moderation verdict on the matching Firestore photo
+// doc — the object itself honors moderation-before-visibility.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /photos/{uid}/{photoId} {
+      allow write: if request.auth != null && request.auth.uid == uid
+        && request.resource.size < 8 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow read: if request.auth != null
+        && (
+          request.auth.uid == uid
+          || firestore.get(
+               /databases/(default)/documents/photos/$(uid)/items/$(photoId)
+             ).data.status == 'LIVE'
+        );
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
