@@ -8,7 +8,7 @@ change this too.
 
 **Effective date:** {{EFFECTIVE_DATE}}
 **Consent version:** `humble-consent-2026-08-13.2`
-**Operator (data fiduciary):** {{OPERATOR_LEGAL_NAME}}, {{OPERATOR_ADDRESS}}
+**Operator (data fiduciary):** SkyKraft, {{OPERATOR_ADDRESS}}
 
 ---
 
@@ -30,12 +30,12 @@ Three things worth knowing up front:
 
 ## 2. Who we are
 
-Humble is operated by {{OPERATOR_LEGAL_NAME}} ("we", "us"). We are the data
+Humble is operated by SkyKraft ("we", "us"). We are the data
 fiduciary for the personal data described here under India's Digital
 Personal Data Protection Act, 2023 (DPDP).
 
 Questions about this policy or how your data is processed:
-ganatraomee@gmail.com.
+grievance@skykraft.in.
 
 ## 3. Who can use Humble
 
@@ -165,7 +165,7 @@ incapacitated; and complain to the Data Protection Board of India.
 
 Most of this is in the app: edit your profile to correct it, and Settings →
 Revoke consent & delete everything to erase it. For anything else, write to
-ganatraomee@gmail.com.
+grievance@skykraft.in.
 
 ## 10. Grievance Officer
 
@@ -173,7 +173,7 @@ As required by the Information Technology (Intermediary Guidelines and
 Digital Media Ethics Code) Rules, 2021:
 
 - **Name:** Omee Ganatra
-- **Email:** ganatraomee@gmail.com
+- **Email:** grievance@skykraft.in
 - **Address:** {{GRIEVANCE_ADDRESS}}
 
 We acknowledge complaints within **24 hours** and resolve them within **15
@@ -197,6 +197,6 @@ use after a material change requires fresh consent.
 
 ## 13. Contact
 
-{{OPERATOR_LEGAL_NAME}}
+SkyKraft
 {{OPERATOR_ADDRESS}}
-ganatraomee@gmail.com
+grievance@skykraft.in

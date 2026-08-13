@@ -16,17 +16,17 @@ abstract final class Legal {
   static const grievanceOfficer = 'Omee Ganatra';
 
   /// Monitored address that reaches the officer. Published to every user
-  /// and in the privacy policy, so it will be scraped: worth moving to a
-  /// dedicated address before launch rather than a personal inbox.
-  static const grievanceEmail = 'ganatraomee@gmail.com';
+  /// and in the privacy policy, so it must actually receive mail before
+  /// launch — a grievance contact that bounces is worse than none.
+  static const grievanceEmail = 'grievance@skykraft.in';
 
   /// Postal address of the operating entity — required alongside the name.
   static const grievanceAddress = '';
 
-  /// The entity that operates the service and is the data fiduciary.
-  /// Personal name if a sole proprietorship, the registered company name
-  /// otherwise — the two carry different liability, so it is not a guess.
-  static const operatorName = '';
+  /// The entity that operates the service and is the data fiduciary. If
+  /// SkyKraft is registered with a suffix (Pvt Ltd, LLP), the policy
+  /// should carry the full registered name.
+  static const operatorName = 'SkyKraft';
 
   /// Canonical, publicly reachable URL of the privacy policy. App Store
   /// Connect requires this before review; the source lives in docs/PRIVACY.md.
