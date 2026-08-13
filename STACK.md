@@ -172,9 +172,11 @@ without it every deploy leaves build images that bill monthly.
 4. **Appoint reviewers** — create an (empty) doc `admins/<uid>` in the
    Firestore console for each reviewer. The Review desk then appears in
    that person's Settings. No client can write that collection.
-5. **Set a budget alert** — Cloud Billing → Budgets. Blaze is live, and
-   SMS codes and Vision calls both bill per use; the SMS region
-   allow-list above is the main defence against SMS-pumping fraud.
+5. **Watch the bill.** A ₹1,000/month budget scoped to this project alerts
+   billing admins at 50/90/100% of actual spend and at 100% forecast.
+   Raise it when real traffic arrives — but note a budget only *notifies*,
+   it never caps spending, so the SMS region allow-list stays the real
+   defence against SMS-pumping fraud.
 6. **Grievance officer + privacy policy** — fill the constants in
    `lib/core/legal.dart` (officer name, email, postal address, operator
    legal name, policy URL). Until they are set, Settings honestly says the
