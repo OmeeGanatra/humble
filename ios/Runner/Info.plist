@@ -66,6 +66,19 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<!-- Encoded Firebase app id: phone-auth reCAPTCHA fallback
+				     returns to the app through this scheme. -->
+				<string>app-1-703022210574-ios-5c1136e606d8772748265f</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Humble uses your location once per profile update to place you in a coarse ~5 km area. Your exact position is never stored or shown to anyone.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

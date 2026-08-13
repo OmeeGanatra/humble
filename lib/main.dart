@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import 'core/theme.dart';
 import 'data/repos.dart';
+import 'features/admin/admin_screen.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/chat/chat_screen.dart';
 import 'features/home/home_shell.dart';
@@ -43,6 +44,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/chat/:id',
         builder: (_, state) => ChatScreen(matchId: state.pathParameters['id']!),
       ),
+      GoRoute(path: '/admin', builder: (_, _) => const AdminScreen()),
     ],
   );
 });

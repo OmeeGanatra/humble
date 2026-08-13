@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/photo.dart';
@@ -45,11 +46,23 @@ class SettingsScreen extends ConsumerWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('${profile.name}, ${profile.age}',
-                              style: text.titleLarge),
+                          Text(
+                            '${profile.name}, ${profile.age}',
+                            style: text.titleLarge,
+                          ),
                           Text(
                             DatingProfile.intentions[profile.intention] ?? '',
                             style: text.bodySmall,
+                          ),
+                          Text(
+                            switch (profile.status) {
+                              'LIVE' => 'Live — visible in decks',
+                              'REJECTED' => 'Not approved — edit to resubmit',
+                              _ => 'In review',
+                            },
+                            style: text.bodySmall?.copyWith(
+                              color: profile.live ? H.sage : H.wine,
+                            ),
                           ),
                         ],
                       ),
@@ -57,8 +70,7 @@ class SettingsScreen extends ConsumerWidget {
                     OutlinedButton(
                       onPressed: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (_) =>
-                              ProfileSetupScreen(existing: profile),
+                          builder: (_) => ProfileSetupScreen(existing: profile),
                         ),
                       ),
                       child: const Text('Edit'),
@@ -75,55 +87,21 @@ class SettingsScreen extends ConsumerWidget {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Snooze'),
                   subtitle: const Text(
-                      'Hide me from every deck. Matches stay.'),
+                    'Hide me from every deck. Matches stay.',
+                  ),
                   value: !profile.active,
                   activeThumbColor: H.wine,
-                  onChanged: (snoozed) => ProfileRepo.save(DatingProfile(
-                    uid: profile.uid,
-                    name: profile.name,
-                    age: profile.age,
-                    gender: profile.gender,
-                    seeking: profile.seeking,
-                    bio: profile.bio,
-                    prompts: profile.prompts,
-                    interests: profile.interests,
-                    intention: profile.intention,
-                    cell: profile.cell,
-                    radiusKm: profile.radiusKm,
-                    hideDistance: profile.hideDistance,
-                    active: !snoozed,
-                    heightCm: profile.heightCm,
-                    work: profile.work,
-                    education: profile.education,
-                    primaryPhoto: profile.primaryPhoto,
-                  )),
+                  onChanged: (snoozed) =>
+                      ProfileRepo.save(profile.copyWith(active: !snoozed)),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Hide my distance'),
-                  subtitle:
-                      const Text('Cards show no distance bucket at all.'),
+                  subtitle: const Text('Cards show no distance bucket at all.'),
                   value: profile.hideDistance,
                   activeThumbColor: H.wine,
-                  onChanged: (hide) => ProfileRepo.save(DatingProfile(
-                    uid: profile.uid,
-                    name: profile.name,
-                    age: profile.age,
-                    gender: profile.gender,
-                    seeking: profile.seeking,
-                    bio: profile.bio,
-                    prompts: profile.prompts,
-                    interests: profile.interests,
-                    intention: profile.intention,
-                    cell: profile.cell,
-                    radiusKm: profile.radiusKm,
-                    hideDistance: hide,
-                    active: profile.active,
-                    heightCm: profile.heightCm,
-                    work: profile.work,
-                    education: profile.education,
-                    primaryPhoto: profile.primaryPhoto,
-                  )),
+                  onChanged: (hide) =>
+                      ProfileRepo.save(profile.copyWith(hideDistance: hide)),
                 ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -132,34 +110,51 @@ class SettingsScreen extends ConsumerWidget {
                   trailing: SizedBox(
                     width: 180,
                     child: RangeSlider(
-                      values: RangeValues(filters.ageMin.toDouble(),
-                          filters.ageMax.toDouble()),
+                      values: RangeValues(
+                        filters.ageMin.toDouble(),
+                        filters.ageMax.toDouble(),
+                      ),
                       min: 18,
                       max: 99,
                       onChanged: (v) =>
                           ref.read(deckFiltersProvider.notifier).state = (
-                        ageMin: v.start.round(),
-                        ageMax: v.end.round(),
-                      ),
+                            ageMin: v.start.round(),
+                            ageMax: v.end.round(),
+                          ),
                     ),
                   ),
                 ),
+                if (ref.watch(amAdminProvider).valueOrNull ?? false) ...[
+                  const Divider(height: H.s5),
+                  Text('REVIEW DESK', style: text.labelSmall),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Review profiles'),
+                    subtitle: const Text(
+                      'Approve or decline pending profiles and photos.',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.push('/admin'),
+                  ),
+                ],
                 const Divider(height: H.s5),
                 Text('LEGAL & SAFETY', style: text.labelSmall),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Grievance officer'),
                   subtitle: const Text(
-                      '[GRIEVANCE OFFICER NAME] · [GRIEVANCE CONTACT]\n'
-                      'Reports acknowledged within 24 h, resolved within '
-                      '15 days (IT Rules, 2021).'),
+                    '[GRIEVANCE OFFICER NAME] · [GRIEVANCE CONTACT]\n'
+                    'Reports acknowledged within 24 h, resolved within '
+                    '15 days (IT Rules, 2021).',
+                  ),
                 ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Consent'),
                   subtitle: Text(
-                      'You accepted $consentVersion. Revoking removes you '
-                      'from all decks and deletes your dating data.'),
+                    'You accepted $consentVersion. Revoking removes you '
+                    'from all decks and deletes your dating data.',
+                  ),
                 ),
                 const Divider(height: H.s5),
                 OutlinedButton(
@@ -186,16 +181,19 @@ class SettingsScreen extends ConsumerWidget {
       builder: (d) => AlertDialog(
         title: const Text('Delete everything?'),
         content: const Text(
-            'This revokes your dating consent, deletes your profile, '
-            'photos, swipes and messages, closes your matches, and deletes '
-            'your account. There is no undo.'),
+          'This revokes your dating consent, deletes your profile, '
+          'photos, swipes and messages, closes your matches, and deletes '
+          'your account. There is no undo.',
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.of(d).pop(false),
-              child: const Text('Keep my account')),
+            onPressed: () => Navigator.of(d).pop(false),
+            child: const Text('Keep my account'),
+          ),
           FilledButton(
-              onPressed: () => Navigator.of(d).pop(true),
-              child: const Text('Delete everything')),
+            onPressed: () => Navigator.of(d).pop(true),
+            child: const Text('Delete everything'),
+          ),
         ],
       ),
     );
@@ -205,19 +203,26 @@ class SettingsScreen extends ConsumerWidget {
       await ConsentRepo.purgeAndDelete();
     } on FirebaseAuthException catch (e) {
       if (e.code == 'requires-recent-login' && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text(
-              'Sign in again first, then delete — a security requirement.'),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Sign in again first, then delete — a security requirement.',
+            ),
+          ),
+        );
       }
     } catch (_) {
       // Purge is resumable: consent is already revoked, every step is
       // idempotent, and re-running finishes what was interrupted.
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Deletion did not finish — check your connection '
-              'and try again.'),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Deletion did not finish — check your connection '
+              'and try again.',
+            ),
+          ),
+        );
       }
     }
   }
@@ -245,7 +250,9 @@ class _PhotoGrid extends ConsumerWidget {
               ClipRRect(
                 borderRadius: BorderRadius.circular(14),
                 child: HumblePhoto(
-                    path: photo.path, fallbackName: profile.name),
+                  path: photo.path,
+                  fallbackName: profile.name,
+                ),
               ),
               if (photo.status != 'LIVE')
                 Positioned(
@@ -253,7 +260,9 @@ class _PhotoGrid extends ConsumerWidget {
                   bottom: 4,
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 6, vertical: 2),
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: photo.status == 'PENDING'
                           ? Colors.black54
@@ -262,41 +271,27 @@ class _PhotoGrid extends ConsumerWidget {
                     ),
                     child: Text(
                       photo.status == 'PENDING' ? 'In review' : 'Rejected',
-                      style: const TextStyle(
-                          color: Colors.white, fontSize: 10),
+                      style: const TextStyle(color: Colors.white, fontSize: 10),
                     ),
                   ),
                 ),
-              if (photo.status == 'LIVE' &&
-                  profile.primaryPhoto != photo.path)
+              if (photo.status == 'LIVE' && profile.primaryPhoto != photo.path)
                 Positioned(
                   left: 2,
                   top: 2,
                   child: IconButton(
                     tooltip: 'Make primary',
-                    icon: const Icon(Icons.star_border,
-                        color: Colors.white, size: 18),
+                    icon: const Icon(
+                      Icons.star_border,
+                      color: Colors.white,
+                      size: 18,
+                    ),
                     style: IconButton.styleFrom(
-                        backgroundColor: Colors.black38),
-                    onPressed: () => ProfileRepo.save(DatingProfile(
-                      uid: profile.uid,
-                      name: profile.name,
-                      age: profile.age,
-                      gender: profile.gender,
-                      seeking: profile.seeking,
-                      bio: profile.bio,
-                      prompts: profile.prompts,
-                      interests: profile.interests,
-                      intention: profile.intention,
-                      cell: profile.cell,
-                      radiusKm: profile.radiusKm,
-                      hideDistance: profile.hideDistance,
-                      active: profile.active,
-                      heightCm: profile.heightCm,
-                      work: profile.work,
-                      education: profile.education,
-                      primaryPhoto: photo.path,
-                    )),
+                      backgroundColor: Colors.black38,
+                    ),
+                    onPressed: () => ProfileRepo.save(
+                      profile.copyWith(primaryPhoto: photo.path),
+                    ),
                   ),
                 ),
               Positioned(
@@ -304,10 +299,8 @@ class _PhotoGrid extends ConsumerWidget {
                 top: 2,
                 child: IconButton(
                   tooltip: 'Remove photo',
-                  icon: const Icon(Icons.close,
-                      color: Colors.white, size: 18),
-                  style:
-                      IconButton.styleFrom(backgroundColor: Colors.black38),
+                  icon: const Icon(Icons.close, color: Colors.white, size: 18),
+                  style: IconButton.styleFrom(backgroundColor: Colors.black38),
                   onPressed: () => PhotoRepo.remove(photo),
                 ),
               ),
@@ -327,11 +320,14 @@ class _PhotoGrid extends ConsumerWidget {
                 await PhotoRepo.upload(File(picked.path), photos.length);
               } catch (_) {
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                    content: Text(
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
                         'Upload failed — photo storage may not be enabled '
-                        'yet on this project.'),
-                  ));
+                        'yet on this project.',
+                      ),
+                    ),
+                  );
                 }
               }
             },

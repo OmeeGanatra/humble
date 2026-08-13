@@ -34,8 +34,11 @@ void main() {
 
     test('bucket text never contains raw numbers finer than km bands', () {
       for (final bucket in ['nearby', '5–15 km', '15+ km']) {
-        expect(RegExp(r'\d+\.\d').hasMatch(bucket), isFalse,
-            reason: 'buckets must stay coarse');
+        expect(
+          RegExp(r'\d+\.\d').hasMatch(bucket),
+          isFalse,
+          reason: 'buckets must stay coarse',
+        );
       }
     });
   });

@@ -43,10 +43,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       // Rules refused it — expired without a first move, closed under us,
       // or a block landed. Say so instead of eating the message silently.
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Message not sent — this match may have expired '
-              'or closed.'),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Message not sent — this match may have expired '
+              'or closed.',
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -110,17 +114,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                           builder: (d) => AlertDialog(
                             title: const Text('Leave this match?'),
                             content: const Text(
-                                'The chat closes for both of you and you '
-                                'will not match again.'),
+                              'The chat closes for both of you and you '
+                              'will not match again.',
+                            ),
                             actions: [
                               TextButton(
-                                  onPressed: () =>
-                                      Navigator.of(d).pop(false),
-                                  child: const Text('Stay')),
+                                onPressed: () => Navigator.of(d).pop(false),
+                                child: const Text('Stay'),
+                              ),
                               FilledButton(
-                                  onPressed: () =>
-                                      Navigator.of(d).pop(true),
-                                  child: const Text('Leave')),
+                                onPressed: () => Navigator.of(d).pop(true),
+                                child: const Text('Leave'),
+                              ),
                             ],
                           ),
                         );
@@ -134,7 +139,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   },
                   itemBuilder: (_) => const [
                     PopupMenuItem(
-                        value: 'safety', child: Text('Block or report')),
+                      value: 'safety',
+                      child: Text('Block or report'),
+                    ),
                     PopupMenuItem(value: 'leave', child: Text('Leave match')),
                   ],
                 ),
@@ -143,62 +150,57 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           body: match == null
               ? const Center(child: CircularProgressIndicator())
               : !match.open
-                  ? Center(
-                      child: Text('This match has ended.',
-                          style: text.bodyMedium),
-                    )
-                  : Column(
-                      children: [
-                        Expanded(
-                          child: ListView(
-                            reverse: true,
-                            padding: const EdgeInsets.all(H.s3),
-                            children: [
-                              for (final m in messages)
-                                _Bubble(
-                                  text: m.text,
-                                  mine: m.senderId == myUid,
-                                ),
-                              _SystemLine(match: match),
-                            ],
-                          ),
-                        ),
-                        SafeArea(
-                          top: false,
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                                H.s3, 0, H.s3, H.s2),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: TextField(
-                                    controller: _input,
-                                    minLines: 1,
-                                    maxLines: 4,
-                                    maxLength: 1000,
-                                    textCapitalization:
-                                        TextCapitalization.sentences,
-                                    decoration: const InputDecoration(
-                                      hintText: 'Say something true',
-                                      counterText: '',
-                                    ),
-                                    onSubmitted: (_) => _send(match),
-                                  ),
-                                ),
-                                const SizedBox(width: H.s2),
-                                IconButton.filled(
-                                  style: IconButton.styleFrom(
-                                      backgroundColor: H.wine),
-                                  onPressed:
-                                      _sending ? null : () => _send(match),
-                                  icon: const Icon(Icons.arrow_upward),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
+              ? Center(
+                  child: Text('This match has ended.', style: text.bodyMedium),
+                )
+              : Column(
+                  children: [
+                    Expanded(
+                      child: ListView(
+                        reverse: true,
+                        padding: const EdgeInsets.all(H.s3),
+                        children: [
+                          for (final m in messages)
+                            _Bubble(text: m.text, mine: m.senderId == myUid),
+                          _SystemLine(match: match),
+                        ],
+                      ),
                     ),
+                    SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(H.s3, 0, H.s3, H.s2),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _input,
+                                minLines: 1,
+                                maxLines: 4,
+                                maxLength: 1000,
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                                decoration: const InputDecoration(
+                                  hintText: 'Say something true',
+                                  counterText: '',
+                                ),
+                                onSubmitted: (_) => _send(match),
+                              ),
+                            ),
+                            const SizedBox(width: H.s2),
+                            IconButton.filled(
+                              style: IconButton.styleFrom(
+                                backgroundColor: H.wine,
+                              ),
+                              onPressed: _sending ? null : () => _send(match),
+                              icon: const Icon(Icons.arrow_upward),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
         );
       },
     );
@@ -243,10 +245,10 @@ class _Bubble extends StatelessWidget {
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 3),
-        padding:
-            const EdgeInsets.symmetric(horizontal: H.s3, vertical: H.s2),
+        padding: const EdgeInsets.symmetric(horizontal: H.s3, vertical: H.s2),
         constraints: BoxConstraints(
-            maxWidth: MediaQuery.sizeOf(context).width * 0.75),
+          maxWidth: MediaQuery.sizeOf(context).width * 0.75,
+        ),
         decoration: BoxDecoration(
           color: mine ? H.wine : scheme.surfaceContainerHighest,
           borderRadius: BorderRadius.only(

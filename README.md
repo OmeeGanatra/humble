@@ -13,7 +13,8 @@ something to talk about.
 - [rules-tests/](rules-tests/) — emulator tests proving the hard rules.
 - [functions/](functions/) — photo moderation (Vision SafeSearch), deployable
   once the project is on Blaze.
-- [lib/](lib/) — the Flutter app: deck, matches, chat, onboarding, safety.
+- [lib/](lib/) — the Flutter app: deck, matches, chat, onboarding (phone
+  OTP sign-in), safety, and the admin review desk.
 
 ## Run
 

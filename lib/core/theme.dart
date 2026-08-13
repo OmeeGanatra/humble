@@ -57,14 +57,20 @@ ThemeData humbleTheme(Brightness brightness) {
       headlineMedium: serif.copyWith(fontSize: 26, fontWeight: FontWeight.w700),
       titleLarge: serif.copyWith(fontSize: 21, fontWeight: FontWeight.w600),
       titleMedium: TextStyle(
-        fontSize: 16, fontWeight: FontWeight.w700, color: ink),
+        fontSize: 16,
+        fontWeight: FontWeight.w700,
+        color: ink,
+      ),
       bodyLarge: TextStyle(fontSize: 16, color: ink, height: 1.4),
       bodyMedium: TextStyle(fontSize: 14.5, color: ink, height: 1.4),
       bodySmall: TextStyle(fontSize: 12.5, color: inkSoft, height: 1.35),
       labelLarge: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
       labelSmall: TextStyle(
-        fontSize: 11, color: inkSoft, fontWeight: FontWeight.w600,
-        letterSpacing: 0.4),
+        fontSize: 11,
+        color: inkSoft,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.4,
+      ),
     ),
     appBarTheme: AppBarTheme(
       backgroundColor: paper,
@@ -86,8 +92,7 @@ ThemeData humbleTheme(Brightness brightness) {
         backgroundColor: H.wine,
         foregroundColor: Colors.white,
         minimumSize: const Size.fromHeight(52),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(H.r)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(H.r)),
         textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
       ),
     ),
@@ -96,15 +101,16 @@ ThemeData humbleTheme(Brightness brightness) {
         foregroundColor: ink,
         minimumSize: const Size.fromHeight(50),
         side: BorderSide(color: ink.withValues(alpha: 0.25)),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(H.r)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(H.r)),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: card,
       contentPadding: const EdgeInsets.symmetric(
-        horizontal: H.s3, vertical: H.s3),
+        horizontal: H.s3,
+        vertical: H.s3,
+      ),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
         borderSide: BorderSide(color: ink.withValues(alpha: 0.15)),
@@ -122,17 +128,17 @@ ThemeData humbleTheme(Brightness brightness) {
       backgroundColor: dark ? const Color(0xFF322A21) : H.blush,
       side: BorderSide.none,
       labelStyle: TextStyle(color: ink, fontSize: 13),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(999)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
     ),
     dividerTheme: DividerThemeData(
-      color: ink.withValues(alpha: 0.08), thickness: 1),
+      color: ink.withValues(alpha: 0.08),
+      thickness: 1,
+    ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: ink,
       contentTextStyle: TextStyle(color: paper),
       behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),
   );
 }

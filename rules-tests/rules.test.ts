@@ -16,10 +16,16 @@ import {
   collection,
   deleteDoc,
   doc,
+  endAt,
   getDoc,
+  getDocs,
+  orderBy,
+  query,
   serverTimestamp,
   setDoc,
+  startAt,
   updateDoc,
+  where,
   Timestamp,
 } from 'firebase/firestore';
 
@@ -28,17 +34,20 @@ let env: RulesTestEnvironment;
 const yearsAgo = (y: number) =>
   Timestamp.fromDate(new Date(Date.now() - y * 365.25 * 24 * 3600 * 1000));
 
-// Anna and Ben are consenting adults; Kid is 17; Sam never consented.
+// Anna and Ben are consenting adults with LIVE (review-approved) cards;
+// Cara is an adult still in review; Kid is 17; Sam never consented.
 const ANNA = 'anna';
 const BEN = 'ben';
+const CARA = 'cara';
 const KID = 'kid';
 const SAM = 'sam';
+const ADMIN = 'admin1';
 const PAIR = [ANNA, BEN].sort().join('_');
 
 const db = (uid?: string) =>
   uid ? env.authenticatedContext(uid).firestore() : env.unauthenticatedContext().firestore();
 
-async function seedAdult(uid: string, age = 30) {
+async function seedAdult(uid: string, age = 30, status = 'LIVE') {
   await env.withSecurityRulesDisabled(async (ctx) => {
     await setDoc(doc(ctx.firestore(), 'private', uid), {
       birthDate: yearsAgo(age),
@@ -58,8 +67,15 @@ async function seedAdult(uid: string, age = 30) {
       radiusKm: 25,
       hideDistance: false,
       active: true,
+      status,
       updatedAt: Timestamp.now(),
     });
+  });
+}
+
+async function seedAdmin(uid = ADMIN) {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'admins', uid), { at: Timestamp.now() });
   });
 }
 
@@ -148,7 +164,8 @@ describe('age gate', () => {
     const profile = (age: number) => ({
       name: 'anna', age, gender: 'W', seeking: ['M'], bio: '', prompts: [],
       interests: [], intention: 'CASUAL', cell: 'tek3p', radiusKm: 25,
-      hideDistance: false, active: true, updatedAt: serverTimestamp(),
+      hideDistance: false, active: true, status: 'PENDING',
+      updatedAt: serverTimestamp(),
     });
     await assertSucceeds(setDoc(doc(db(ANNA), 'profiles', ANNA), profile(30)));
     await assertFails(setDoc(doc(db(ANNA), 'profiles', ANNA), profile(45)));
@@ -162,7 +179,8 @@ describe('profile field hardening', () => {
   const base = () => ({
     name: 'anna', age: 30, gender: 'W', seeking: ['M'], bio: '', prompts: [],
     interests: [], intention: 'CASUAL', cell: 'tek3p', radiusKm: 25,
-    hideDistance: false, active: true, updatedAt: serverTimestamp(),
+    hideDistance: false, active: true, status: 'PENDING',
+    updatedAt: serverTimestamp(),
   });
   const anna = () => doc(db(ANNA), 'profiles', ANNA);
 
@@ -194,6 +212,142 @@ describe('profile field hardening', () => {
       heightCm: 170,
       primaryPhoto: `photos/${ANNA}/abc123`,
     }));
+  });
+});
+
+describe('profile review — nobody is visible unreviewed', () => {
+  const fresh = () => ({
+    name: 'cara', age: 30, gender: 'W', seeking: ['M'], bio: '', prompts: [],
+    interests: [], intention: 'CASUAL', cell: 'tek3p', radiusKm: 25,
+    hideDistance: false, active: true, status: 'PENDING',
+    updatedAt: serverTimestamp(),
+  });
+
+  test('profiles are born PENDING; owners cannot self-approve', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'private', CARA), {
+        birthDate: yearsAgo(30),
+        consentVersion: 'humble-consent-1',
+        consentAt: Timestamp.now(),
+      });
+    });
+    await assertFails(
+      setDoc(doc(db(CARA), 'profiles', CARA), { ...fresh(), status: 'LIVE' }),
+    );
+    await assertSucceeds(setDoc(doc(db(CARA), 'profiles', CARA), fresh()));
+    await assertFails(
+      updateDoc(doc(db(CARA), 'profiles', CARA), { status: 'LIVE' }),
+    );
+  });
+
+  test('others read LIVE cards only; admins read the queue', async () => {
+    await seedAdult(CARA, 30, 'PENDING');
+    await assertFails(getDoc(doc(db(BEN), 'profiles', CARA)));
+    await assertSucceeds(getDoc(doc(db(BEN), 'profiles', ANNA)));
+    await seedAdmin();
+    await assertSucceeds(getDoc(doc(db(ADMIN), 'profiles', CARA)));
+  });
+
+  test('admins flip the verdict and nothing else; clients never mint admins', async () => {
+    await seedAdult(CARA, 30, 'PENDING');
+    await seedAdmin();
+    await assertFails(
+      updateDoc(doc(db(ANNA), 'profiles', CARA), { status: 'LIVE' }),
+    );
+    await assertFails(updateDoc(doc(db(ADMIN), 'profiles', CARA), {
+      status: 'LIVE',
+      name: 'someone else',
+    }));
+    await assertFails(
+      updateDoc(doc(db(ADMIN), 'profiles', CARA), { status: 'WEIRD' }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(db(ADMIN), 'profiles', CARA), { status: 'LIVE' }),
+    );
+    await assertFails(
+      setDoc(doc(db(ANNA), 'admins', ANNA), { at: serverTimestamp() }),
+    );
+  });
+
+  test('content edits re-enter review; discovery toggles do not', async () => {
+    // anna is LIVE: a content edit that tries to stay LIVE is refused...
+    await assertFails(updateDoc(doc(db(ANNA), 'profiles', ANNA), {
+      bio: 'now with a new bio',
+      updatedAt: serverTimestamp(),
+    }));
+    // ...and lands only when it resubmits as PENDING.
+    await assertSucceeds(updateDoc(doc(db(ANNA), 'profiles', ANNA), {
+      bio: 'now with a new bio',
+      status: 'PENDING',
+      updatedAt: serverTimestamp(),
+    }));
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'profiles', ANNA), {
+        status: 'LIVE',
+      });
+    });
+    // Discovery toggles keep the verdict.
+    await assertSucceeds(updateDoc(doc(db(ANNA), 'profiles', ANNA), {
+      active: false,
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  test('unreviewed profiles neither swipe nor get swiped', async () => {
+    await seedAdult(CARA, 30, 'PENDING');
+    await assertFails(setDoc(doc(db(CARA), 'swipes', CARA, 'out', ANNA), {
+      dir: 'L',
+      at: serverTimestamp(),
+    }));
+    await assertFails(setDoc(doc(db(ANNA), 'swipes', ANNA, 'out', CARA), {
+      dir: 'L',
+      at: serverTimestamp(),
+    }));
+  });
+
+  test('collection queries obey the review gate', async () => {
+    await seedAdult(CARA, 30, 'PENDING');
+    // The deck query (LIVE-filtered prefix scan) is provably safe for any
+    // eligible user...
+    await assertSucceeds(getDocs(query(
+      collection(db(BEN), 'profiles'),
+      where('active', '==', true),
+      where('status', '==', 'LIVE'),
+      orderBy('cell'),
+      startAt('tek3'),
+      endAt('tek3'),
+    )));
+    // ...the PENDING queue is not provable for a non-admin...
+    await assertFails(getDocs(query(
+      collection(db(BEN), 'profiles'),
+      where('status', '==', 'PENDING'),
+    )));
+    // ...and is exactly the admin's job.
+    await seedAdmin();
+    await assertSucceeds(getDocs(query(
+      collection(db(ADMIN), 'profiles'),
+      where('status', '==', 'PENDING'),
+      orderBy('updatedAt'),
+    )));
+  });
+
+  test('admins flip photo verdicts; owners still cannot', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'photos', ANNA, 'items', 'p9'), {
+        path: `photos/${ANNA}/p9`,
+        status: 'PENDING',
+        order: 0,
+        at: Timestamp.now(),
+      });
+    });
+    await seedAdmin();
+    await assertSucceeds(getDoc(doc(db(ADMIN), 'photos', ANNA, 'items', 'p9')));
+    await assertFails(
+      updateDoc(doc(db(ANNA), 'photos', ANNA, 'items', 'p9'), { status: 'LIVE' }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(db(ADMIN), 'photos', ANNA, 'items', 'p9'), { status: 'LIVE' }),
+    );
   });
 });
 

@@ -14,8 +14,14 @@ rules_version = '2';
 //     both directions.
 //   * Messages: text only, participants only, only while the match is OPEN
 //     and either unexpired or already opened by a first move.
+//   * Review-before-visibility, for people too: every profile is born
+//     PENDING; only an admin (console-granted admins/{uid} doc) flips it
+//     LIVE or REJECTED. Reads by others, swipes in either direction, and
+//     match creation all demand LIVE. Content edits re-enter review;
+//     discovery toggles don't.
 //   * Photos: clients can only create PENDING photo docs; only moderation
-//     (admin SDK) can flip them LIVE; other users can read LIVE only —
+//     (the admin panel, or the Vision function via admin SDK) can flip
+//     them LIVE; other users can read LIVE only —
 //     moderation-before-visibility, enforced structurally.
 //   * Nobody can read anyone's swipes, private doc, or reports.
 //   * Precise location never exists in Firestore — profiles carry a coarse
@@ -45,6 +51,15 @@ service cloud.firestore {
     function blocked(a, b) {
       return exists(/databases/$(database)/documents/blocks/$(a)/list/$(b))
         || exists(/databases/$(database)/documents/blocks/$(b)/list/$(a));
+    }
+    // Reviewers. Membership is granted ONLY by creating admins/{uid} in
+    // the Firebase console — no client write path exists at all.
+    function isAdmin() {
+      return exists(/databases/$(database)/documents/admins/$(me()));
+    }
+    function liveProfile(uid) {
+      return get(/databases/$(database)/documents/profiles/$(uid))
+        .data.status == 'LIVE';
     }
     function swipeOf(actor, target) {
       return get(/databases/$(database)/documents/swipes/$(actor)/out/$(target)).data;
@@ -81,7 +96,8 @@ service cloud.firestore {
     }
 
     // ---- profiles/{uid}: the public dating card. -----------------------
-    // Coarse cell only. Readable only by eligible (adult, consented) users.
+    // Coarse cell only. Visible to eligible (adult, consented) users only
+    // after a human review stamps it LIVE.
     match /profiles/{uid} {
       // Rules cannot loop, so bounded lists are checked element-by-element;
       // index i past the end is vacuously fine. Every byte of this document
@@ -125,28 +141,74 @@ service cloud.firestore {
               || (d.primaryPhoto is string
                   && d.primaryPhoto.matches('photos/' + uid + '/[A-Za-z0-9]+')))
           && d.updatedAt == request.time
+          && d.status in ['PENDING', 'LIVE', 'REJECTED']
           && d.keys().hasOnly(
                ['name', 'age', 'gender', 'seeking', 'bio', 'prompts',
                 'interests', 'intention', 'heightCm', 'work', 'education',
                 'cell', 'radiusKm', 'hideDistance', 'active',
-                'primaryPhoto', 'updatedAt']);
+                'primaryPhoto', 'updatedAt', 'status']);
       }
-      allow read: if signedIn() && (me() == uid || amEligible());
-      allow create, update: if signedIn() && me() == uid
+      // Discovery knobs an owner may turn without re-entering review —
+      // none of them add reviewable content. primaryPhoto is only a
+      // pointer into the owner's own gallery: the bytes behind it stay
+      // gated by that photo doc's own LIVE verdict, so at worst a hacked
+      // client points at a pending photo nobody else can load.
+      function togglesOnly() {
+        return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['active', 'hideDistance', 'radiusKm', 'cell',
+                    'primaryPhoto', 'updatedAt']);
+      }
+
+      // Owners always see themselves, admins see the queue, and everyone
+      // else sees only reviewed-and-approved (LIVE) cards.
+      allow read: if signedIn()
+        && (me() == uid || isAdmin()
+            || (amEligible() && resource.data.status == 'LIVE'));
+
+      // Born PENDING, always. Review is not optional.
+      allow create: if signedIn() && me() == uid
         && amEligible()
-        && shapeOk(request.resource.data);
+        && shapeOk(request.resource.data)
+        && request.resource.data.status == 'PENDING';
+
+      // Owner edits: content changes must come back as PENDING (re-enter
+      // review); pure discovery toggles keep the current verdict.
+      allow update: if signedIn() && me() == uid
+        && amEligible()
+        && shapeOk(request.resource.data)
+        && (
+          (togglesOnly()
+           && request.resource.data.status == resource.data.status)
+          || request.resource.data.status == 'PENDING'
+        );
+
+      // The review verdict: admins flip status and touch nothing else.
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status'])
+        && request.resource.data.status in ['LIVE', 'REJECTED'];
+
       // Purge path (revocation/deletion) — after revoke, eligibility is
       // gone, so deletion checks ownership + revocation only.
       allow delete: if signedIn() && me() == uid
         && 'revokedAt' in myPrivate();
     }
 
+    // ---- admins/{uid}: the review-desk roster. Console-managed only. --
+    match /admins/{uid} {
+      // A user may check their own membership (to show the Review desk);
+      // no list, no writes — grants happen in the Firebase console.
+      allow get: if signedIn() && me() == uid;
+    }
+
     // ---- photos/{uid}/items/{photoId}: moderation-gated gallery. -------
-    // Client uploads to Storage then creates a PENDING doc. Only the
-    // moderation function (admin SDK, bypasses rules) sets LIVE/REJECTED.
+    // Client uploads to Storage then creates a PENDING doc. Verdicts come
+    // from the review desk (admin rule below) or, on Blaze, the Vision
+    // function via the Admin SDK — never from the owner.
     match /photos/{uid}/items/{photoId} {
       allow read: if signedIn()
-        && (me() == uid || (amEligible() && resource.data.status == 'LIVE'));
+        && (me() == uid || isAdmin()
+            || (amEligible() && resource.data.status == 'LIVE'));
       allow create: if signedIn() && me() == uid
         && amEligible()
         && request.resource.data.status == 'PENDING'
@@ -164,6 +226,13 @@ service cloud.firestore {
         && request.resource.data.order is int
         && request.resource.data.order >= 0 && request.resource.data.order < 6
         && request.resource.data.keys().hasOnly(['path', 'status', 'order', 'at']);
+      // The human verdict: admins flip status and nothing else. (On Blaze
+      // the Vision function does the same via the Admin SDK, bypassing
+      // rules — the two coexist.)
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status'])
+        && request.resource.data.status in ['LIVE', 'REJECTED'];
       allow delete: if signedIn() && me() == uid;
     }
 
@@ -171,13 +240,17 @@ service cloud.firestore {
     // Nobody can read another user's swipes — match rules use system get().
     match /swipes/{uid}/out/{target} {
       allow read: if signedIn() && me() == uid;
+      // Swiping demands review approval on BOTH sides: you only swipe what
+      // the deck could show you (a LIVE card), and only while your own
+      // card is LIVE — unreviewed profiles neither swipe nor get swiped.
       allow create: if signedIn() && me() == uid
         && amEligible()
         && uid != target
         && request.resource.data.dir in ['L', 'R']
         && request.resource.data.at == request.time
         && request.resource.data.keys().hasOnly(['dir', 'at'])
-        && exists(/databases/$(database)/documents/profiles/$(target))
+        && liveProfile(uid)
+        && liveProfile(target)
         && !blocked(uid, target);
       // No update, no delete: swipes are permanent — except full purge.
       allow delete: if signedIn() && me() == uid
@@ -226,6 +299,8 @@ service cloud.firestore {
         && pair == newMembers()[0] + '_' + newMembers()[1]
         && swipeOf(newMembers()[0], newMembers()[1]).dir == 'L'
         && swipeOf(newMembers()[1], newMembers()[0]).dir == 'L'
+        && liveProfile(newMembers()[0])
+        && liveProfile(newMembers()[1])
         && !blocked(newMembers()[0], newMembers()[1])
         && request.resource.data.status == 'OPEN'
         && request.resource.data.createdAt == request.time

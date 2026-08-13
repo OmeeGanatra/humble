@@ -8,12 +8,20 @@ fires on mutual rejection** — two left swipes.
 
 ## Architecture
 
-- **Firebase project `humble-app-bedca`** (asia-south1). Auth (email/
-  password), Firestore, Storage (pending Blaze), Cloud Functions (pending
-  Blaze).
+- **Firebase project `humble-app-bedca`** (asia-south1). Auth (phone OTP —
+  the only sign-in method; no passwords anywhere), Firestore, Storage
+  (pending Blaze), Cloud Functions (pending Blaze).
 - **No app server.** Enforcement lives in `firestore.rules` — the client is
-  untrusted by construction. 31 emulator tests (`rules-tests/`) prove the
+  untrusted by construction. 38 emulator tests (`rules-tests/`) prove the
   hard rules; they run offline in CI (needs JDK 21+ for the emulator).
+- **Review-before-visibility, for people too.** Every profile is born
+  `PENDING`; only an admin — an `admins/{uid}` doc granted in the console,
+  with no client write path — can flip it `LIVE` or `REJECTED`. Reads by
+  others, swipes in either direction, and match creation all demand LIVE
+  on both sides. Content edits re-enter review; discovery toggles
+  (snooze, radius, distance visibility, primary photo) don't. The in-app
+  Review desk (Settings → Review profiles, admins only) covers photos as
+  well, so moderation works on Spark before the Vision function deploys.
 - **Match evaluation** — spec says "server-side and idempotent." Here the
   *rules* are the server: a match document can only be created when both
   swipe docs exist and both say LEFT (validated by system `get()`s, which
@@ -30,9 +38,10 @@ fires on mutual rejection** — two left swipes.
   stores one geohash5 cell (~4.9 km). Distance buckets (`nearby / 5–15 km /
   15+ km`) are computed from *cell centers* and frozen into the deck card.
   There is nothing finer in the database to leak, recompute, or subpoena.
-- **Photos** — Storage uploads land as `PENDING` docs; only the moderation
-  Function (admin SDK) can flip `LIVE`; other users can only read `LIVE`.
-  Moderation-before-visibility is structural, not procedural.
+- **Photos** — Storage uploads land as `PENDING` docs; only a reviewer (the
+  in-app Review desk) or, on Blaze, the moderation Function can flip
+  `LIVE`. Other users read `LIVE` only; reviewers also see pending
+  originals. Moderation-before-visibility is structural, not procedural.
 - **Chat** — Firestore subcollection, live via snapshots. Text only,
   1000-char cap, members only, OPEN matches only, silenced by blocks and
   by expiry (24 h to the first move, derived from `createdAt`).
@@ -42,9 +51,11 @@ fires on mutual rejection** — two left swipes.
   resolve 15 d) derives from the server-stamped `createdAt`. Nobody can
   read reports from the client; review happens in the console.
 - **DPDP** — consent version + server timestamp logged at grant;
-  revocation (a) strips eligibility instantly (every rule checks it) and
-  (b) unlocks the purge path: profile, swipes, photos, own messages,
-  counters, private doc, then the Auth account itself.
+  revocation (a) snoozes the profile out of every deck before the flag
+  even lands (afterwards the profile can only be deleted, not edited),
+  (b) strips eligibility instantly (every rule checks it), and (c)
+  unlocks the purge path: own messages, matches closed, swipes, photos,
+  counters, profile, private doc, then the Auth account itself.
 
 ## Deviations from the spec (each forced by Spark-plan Firebase)
 
@@ -88,14 +99,19 @@ fires on mutual rejection** — two left swipes.
 
 ## User-side steps
 
-1. **Enable Email/Password auth** — Firebase console → Authentication →
-   Get started → Email/Password → Enable. (The public API for this is
-   Identity Platform, which needs billing; the console click is free.)
-2. **Blaze plan** (when photos should go live) → then
+1. **Enable Phone sign-in** — Firebase console → Authentication → Sign-in
+   method → Phone → Enable. Live SMS delivery requires billing (Blaze);
+   test numbers added in the console work without it. iOS verification
+   uses silent APNs when available and falls back to reCAPTCHA through
+   the encoded-app-id URL scheme already in `Info.plist`.
+2. **Appoint reviewers** — create an (empty) doc `admins/<uid>` in the
+   Firestore console for each reviewer. The Review desk then appears in
+   that person's Settings. No client can write that collection.
+3. **Blaze plan** (when photos should go live) → then
    `firebase deploy --only functions,storage` from `humble/`.
-3. **Grievance officer** — the same `[GRIEVANCE OFFICER NAME]` placeholder
+4. **Grievance officer** — the same `[GRIEVANCE OFFICER NAME]` placeholder
    as beep, in Settings → Legal & safety.
-4. **Naming rights** — "Humble" and the mutual-rejection premise come from
+5. **Naming rights** — "Humble" and the mutual-rejection premise come from
    another performer's stand-up bit. Confirm rights or rename before any
    public listing. (Bundle id `com.skykraft.humble` and all copy carry the
    working title.)

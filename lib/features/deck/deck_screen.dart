@@ -37,9 +37,11 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
         _busy = false;
         _drag = Offset.zero;
       });
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text("That swipe didn't go through — try again."),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("That swipe didn't go through — try again."),
+        ),
+      );
       return;
     }
     if (!mounted) return;
@@ -75,8 +77,10 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text("That's 50 for today",
-                style: Theme.of(context).textTheme.titleLarge),
+            Text(
+              "That's 50 for today",
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
             const SizedBox(height: H.s2),
             const Text(
               'The daily limit keeps Humble a place people browse with '
@@ -90,47 +94,87 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
   }
 
   Future<void> _celebrate(HumbleMatch match) => showDialog<void>(
-        context: context,
-        builder: (context) => Dialog(
-          child: Padding(
-            padding: const EdgeInsets.all(H.s5),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('🥂', style: TextStyle(fontSize: 52)),
-                const SizedBox(height: H.s3),
-                Text('You both said no',
-                    style: Theme.of(context).textTheme.headlineMedium,
-                    textAlign: TextAlign.center),
-                const SizedBox(height: H.s2),
-                Text(
-                  'You passed on ${match.otherName}. ${match.otherName} '
-                  'passed on you. By the sacred rules of Humble, you two '
-                  'now have something to talk about.',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-                const SizedBox(height: H.s4),
-                FilledButton(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    context.push('/chat/${match.id}');
-                  },
-                  child: const Text('Say hello, reluctantly'),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Keep swiping'),
-                ),
-              ],
+    context: context,
+    builder: (context) => Dialog(
+      child: Padding(
+        padding: const EdgeInsets.all(H.s5),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('🥂', style: TextStyle(fontSize: 52)),
+            const SizedBox(height: H.s3),
+            Text(
+              'You both said no',
+              style: Theme.of(context).textTheme.headlineMedium,
+              textAlign: TextAlign.center,
             ),
-          ),
+            const SizedBox(height: H.s2),
+            Text(
+              'You passed on ${match.otherName}. ${match.otherName} '
+              'passed on you. By the sacred rules of Humble, you two '
+              'now have something to talk about.',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: H.s4),
+            FilledButton(
+              onPressed: () {
+                Navigator.of(context).pop();
+                context.push('/chat/${match.id}');
+              },
+              child: const Text('Say hello, reluctantly'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Keep swiping'),
+            ),
+          ],
         ),
-      );
+      ),
+    ),
+  );
+
+  /// Shown instead of the deck while the person's own card awaits (or
+  /// failed) review — rules would refuse their swipes anyway.
+  Widget _reviewGate(String status, TextTheme text) {
+    final rejected = status == 'REJECTED';
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(H.s5),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(rejected ? '🖊️' : '⏳', style: const TextStyle(fontSize: 44)),
+            const SizedBox(height: H.s3),
+            Text(
+              rejected
+                  ? "Your profile wasn't approved"
+                  : 'A human is checking your profile',
+              style: text.titleLarge,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: H.s2),
+            Text(
+              rejected
+                  ? 'Edit it in You → Edit profile and it will go straight '
+                        'back into review.'
+                  : 'Every profile on Humble is reviewed before anyone can '
+                        'see it. You\'ll appear in decks — and can start '
+                        'passing on people — once you\'re approved.',
+              textAlign: TextAlign.center,
+              style: text.bodyMedium,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final deck = ref.watch(deckProvider);
+    final mineAsync = ref.watch(myProfileProvider);
+    final mine = mineAsync.valueOrNull;
     final text = Theme.of(context).textTheme;
 
     return Scaffold(
@@ -144,34 +188,43 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
           ),
         ],
       ),
-      body: switch (deck) {
-        AsyncData(value: final cards) when cards.isEmpty => Center(
-            child: Padding(
-              padding: const EdgeInsets.all(H.s5),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Text('🍃', style: TextStyle(fontSize: 44)),
-                  const SizedBox(height: H.s3),
-                  Text('Nobody new nearby', style: text.titleLarge),
-                  const SizedBox(height: H.s2),
-                  Text(
-                    'Widen your radius in You → Edit profile, or come back '
-                    'later. Good things, small batches.',
-                    textAlign: TextAlign.center,
-                    style: text.bodyMedium,
+      // Wait for the profile before choosing a body: rendering the deck's
+      // empty state while the review gate is still unknown misdirects
+      // pending users toward a radius fix.
+      body: mine == null && mineAsync.isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : mine != null && !mine.live
+          ? _reviewGate(mine.status, text)
+          : switch (deck) {
+              AsyncData(value: final cards) when cards.isEmpty => Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(H.s5),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Text('🍃', style: TextStyle(fontSize: 44)),
+                      const SizedBox(height: H.s3),
+                      Text('Nobody new nearby', style: text.titleLarge),
+                      const SizedBox(height: H.s2),
+                      Text(
+                        'Widen your radius in You → Edit profile, or come back '
+                        'later. Good things, small batches.',
+                        textAlign: TextAlign.center,
+                        style: text.bodyMedium,
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
-        AsyncData(value: final cards) => _cardStack(cards),
-        AsyncError() => Center(
-            child: Text('Deck failed to load — pull refresh.',
-                style: text.bodyMedium),
-          ),
-        _ => const Center(child: CircularProgressIndicator()),
-      },
+              AsyncData(value: final cards) => _cardStack(cards),
+              AsyncError() => Center(
+                child: Text(
+                  'Deck failed to load — pull refresh.',
+                  style: text.bodyMedium,
+                ),
+              ),
+              _ => const Center(child: CircularProgressIndicator()),
+            },
     );
   }
 
@@ -200,10 +253,10 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
                 setState(() => _dragging = false);
                 if (_drag.dx.abs() > 110) {
                   final left = _drag.dx < 0;
-                  setState(() => _drag = Offset(
-                        left ? -560 : 560,
-                        _drag.dy * 1.4 - 40,
-                      ));
+                  setState(
+                    () =>
+                        _drag = Offset(left ? -560 : 560, _drag.dy * 1.4 - 40),
+                  );
                   Future.delayed(
                     const Duration(milliseconds: 230),
                     () => _swipe(card, left: left),
@@ -232,7 +285,10 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
                       child: Opacity(
                         opacity: passOpacity,
                         child: const _Stamp(
-                            label: 'PASS', color: H.wine, angle: -0.15),
+                          label: 'PASS',
+                          color: H.wine,
+                          angle: -0.15,
+                        ),
                       ),
                     ),
                     Positioned(
@@ -241,7 +297,10 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
                       child: Opacity(
                         opacity: likeOpacity,
                         child: const _Stamp(
-                            label: 'INTERESTED', color: H.sage, angle: 0.15),
+                          label: 'INTERESTED',
+                          color: H.sage,
+                          angle: 0.15,
+                        ),
                       ),
                     ),
                   ],
@@ -301,9 +360,11 @@ class _CardState extends ConsumerState<_Card> {
   @override
   void initState() {
     super.initState();
-    PhotoRepo.liveOf(widget.card.profile.uid).then((photos) {
-      if (mounted) setState(() => _photos = photos);
-    }).catchError((_) {});
+    PhotoRepo.liveOf(widget.card.profile.uid)
+        .then((photos) {
+          if (mounted) setState(() => _photos = photos);
+        })
+        .catchError((_) {});
   }
 
   @override
@@ -348,8 +409,9 @@ class _CardState extends ConsumerState<_Card> {
                             Expanded(
                               child: Container(
                                 height: 3,
-                                margin:
-                                    const EdgeInsets.symmetric(horizontal: 2),
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                ),
                                 decoration: BoxDecoration(
                                   color: i == _page
                                       ? Colors.white
@@ -365,12 +427,14 @@ class _CardState extends ConsumerState<_Card> {
                     right: 8,
                     top: 24,
                     child: IconButton(
-                      icon: const Icon(Icons.flag_outlined,
-                          color: Colors.white),
+                      icon: const Icon(
+                        Icons.flag_outlined,
+                        color: Colors.white,
+                      ),
                       style: IconButton.styleFrom(
-                          backgroundColor: Colors.black26),
-                      onPressed: () =>
-                          showSafetySheet(context, p.uid, p.name),
+                        backgroundColor: Colors.black26,
+                      ),
+                      onPressed: () => showSafetySheet(context, p.uid, p.name),
                     ),
                   ),
                 ],
@@ -385,15 +449,19 @@ class _CardState extends ConsumerState<_Card> {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Flexible(
-                        child: Text('${p.name}, ${p.age}',
-                            style: text.headlineMedium),
+                        child: Text(
+                          '${p.name}, ${p.age}',
+                          style: text.headlineMedium,
+                        ),
                       ),
                       const SizedBox(width: H.s2),
                       if (!p.hideDistance)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 4),
-                          child: Text('📍 ${widget.card.bucket}',
-                              style: text.bodySmall),
+                          child: Text(
+                            '📍 ${widget.card.bucket}',
+                            style: text.bodySmall,
+                          ),
                         ),
                     ],
                   ),
@@ -406,9 +474,10 @@ class _CardState extends ConsumerState<_Card> {
                       p.education?.isNotEmpty == true) ...[
                     const SizedBox(height: H.s2),
                     Text(
-                      [p.work, p.education]
-                          .where((s) => s?.isNotEmpty == true)
-                          .join(' · '),
+                      [
+                        p.work,
+                        p.education,
+                      ].where((s) => s?.isNotEmpty == true).join(' · '),
                       style: text.bodySmall,
                     ),
                   ],
@@ -437,15 +506,17 @@ class _CardState extends ConsumerState<_Card> {
                       padding: const EdgeInsets.all(H.s3),
                       decoration: BoxDecoration(
                         border: Border.all(
-                            color: H.wine.withValues(alpha: 0.25)),
+                          color: H.wine.withValues(alpha: 0.25),
+                        ),
                         borderRadius: BorderRadius.circular(16),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(prompt['q']!,
-                              style: text.labelSmall
-                                  ?.copyWith(color: H.wine)),
+                          Text(
+                            prompt['q']!,
+                            style: text.labelSmall?.copyWith(color: H.wine),
+                          ),
                           const SizedBox(height: 4),
                           Text(prompt['a']!, style: text.bodyLarge),
                         ],

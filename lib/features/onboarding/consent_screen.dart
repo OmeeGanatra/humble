@@ -44,8 +44,10 @@ class _ConsentScreenState extends ConsumerState<ConsentScreen> {
       await ConsentRepo.grant(birth);
       ref.invalidate(gateProvider);
     } catch (_) {
-      setState(() => _error =
-          'You must be 18 or older to use Humble. This is checked, not asked.');
+      setState(
+        () => _error =
+            'You must be 18 or older to use Humble. This is checked, not asked.',
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -81,6 +83,8 @@ class _ConsentScreenState extends ConsumerState<ConsentScreen> {
                     '(~5 km) location cell to show people near you. Your '
                     'exact location and date of birth are never shown to '
                     'anyone.\n\n'
+                    'A human reviews every profile and photo before it '
+                    'becomes visible to other people.\n\n'
                     'You can revoke this consent at any time in Settings — '
                     'that removes you from every deck and deletes your '
                     'dating data. Deleting your account erases everything.\n\n'
@@ -102,7 +106,8 @@ class _ConsentScreenState extends ConsumerState<ConsentScreen> {
                 style: text.titleMedium,
               ),
               subtitle: const Text(
-                  'Set once, never shown, never editable. 18+ only.'),
+                'Set once, never shown, never editable. 18+ only.',
+              ),
               trailing: const Icon(Icons.cake_outlined),
             ),
           ),
@@ -118,13 +123,16 @@ class _ConsentScreenState extends ConsumerState<ConsentScreen> {
               padding: const EdgeInsets.only(top: H.s2),
               child: Text(
                 _error!,
-                style: text.bodyMedium
-                    ?.copyWith(color: Theme.of(context).colorScheme.error),
+                style: text.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                ),
               ),
             ),
           const SizedBox(height: H.s4),
           FilledButton(
-            onPressed: _birthDate != null && _agreed && !_busy ? _continue : null,
+            onPressed: _birthDate != null && _agreed && !_busy
+                ? _continue
+                : null,
             child: const Text('I consent — continue'),
           ),
         ],

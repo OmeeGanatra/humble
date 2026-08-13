@@ -30,7 +30,8 @@ void showSafetySheet(
             leading: const Icon(Icons.block, color: H.wine),
             title: Text('Block $name'),
             subtitle: const Text(
-                'Permanent, both directions. They are never told.'),
+              'Permanent, both directions. They are never told.',
+            ),
             onTap: () async {
               Navigator.of(sheet).pop();
               final sure = await showDialog<bool>(
@@ -38,23 +39,27 @@ void showSafetySheet(
                 builder: (d) => AlertDialog(
                   title: Text('Block $name?'),
                   content: const Text(
-                      'This removes you from each other everywhere, '
-                      'permanently. It cannot be undone.'),
+                    'This removes you from each other everywhere, '
+                    'permanently. It cannot be undone.',
+                  ),
                   actions: [
                     TextButton(
-                        onPressed: () => Navigator.of(d).pop(false),
-                        child: const Text('Cancel')),
+                      onPressed: () => Navigator.of(d).pop(false),
+                      child: const Text('Cancel'),
+                    ),
                     FilledButton(
-                        onPressed: () => Navigator.of(d).pop(true),
-                        child: const Text('Block')),
+                      onPressed: () => Navigator.of(d).pop(true),
+                      child: const Text('Block'),
+                    ),
                   ],
                 ),
               );
               if (sure == true) {
                 await SafetyRepo.block(uid);
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('$name is blocked.')));
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text('$name is blocked.')));
                 }
               }
             },
@@ -63,7 +68,8 @@ void showSafetySheet(
             leading: const Icon(Icons.flag_outlined, color: H.wine),
             title: Text('Report $name'),
             subtitle: const Text(
-                'Reviewed by a human. Acknowledged within 24 hours.'),
+              'Reviewed by a human. Acknowledged within 24 hours.',
+            ),
             onTap: () {
               Navigator.of(sheet).pop();
               _showReportFlow(context, uid, name, chatContext);
@@ -98,11 +104,9 @@ void _showReportFlow(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Report $name',
-                style: Theme.of(sheet).textTheme.titleLarge),
+            Text('Report $name', style: Theme.of(sheet).textTheme.titleLarge),
             const SizedBox(height: H.s2),
-            const Text(
-                'Reporting also blocks them for you, immediately.'),
+            const Text('Reporting also blocks them for you, immediately.'),
             const SizedBox(height: H.s3),
             for (final r in kReportReasons)
               ListTile(
@@ -143,7 +147,8 @@ void _showReportFlow(
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
                             content: Text(
-                                'Reported. A human will review within 24 hours.'),
+                              'Reported. A human will review within 24 hours.',
+                            ),
                           ),
                         );
                       }

@@ -19,7 +19,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final openMatches = ref
+    final openMatches =
+        ref
             .watch(matchesProvider)
             .valueOrNull
             ?.where((m) => m.open && !m.expired)

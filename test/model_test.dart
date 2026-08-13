@@ -11,9 +11,13 @@ void main() {
 
   group('swipe day key', () {
     test('UTC date key is stable within a day', () {
-      final key = DateTime.utc(2026, 8, 13, 23, 59)
-          .toIso8601String()
-          .substring(0, 10);
+      final key = DateTime.utc(
+        2026,
+        8,
+        13,
+        23,
+        59,
+      ).toIso8601String().substring(0, 10);
       expect(key, '2026-08-13');
     });
   });

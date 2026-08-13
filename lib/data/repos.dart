@@ -9,8 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/geo.dart';
 
 /// Bump when the consent copy changes; the version a user accepted is
-/// logged with a server timestamp (DPDP).
-const consentVersion = 'humble-consent-2026-08-13';
+/// logged with a server timestamp (DPDP). .2 added the human-review
+/// disclosure.
+const consentVersion = 'humble-consent-2026-08-13.2';
 
 final _db = FirebaseFirestore.instance;
 final _auth = FirebaseAuth.instance;
@@ -35,6 +36,7 @@ class DatingProfile {
     required this.radiusKm,
     required this.hideDistance,
     required this.active,
+    required this.status,
     this.heightCm,
     this.work,
     this.education,
@@ -54,10 +56,44 @@ class DatingProfile {
   final int radiusKm;
   final bool hideDistance;
   final bool active;
+
+  /// PENDING | LIVE | REJECTED — the human review verdict. Only LIVE
+  /// profiles appear in decks or can swipe; only admins flip this.
+  final String status;
+
   final int? heightCm;
   final String? work;
   final String? education;
   final String? primaryPhoto;
+
+  bool get live => status == 'LIVE';
+
+  /// Narrow on purpose: only the discovery toggles the settings screen
+  /// flips without re-entering review.
+  DatingProfile copyWith({
+    bool? hideDistance,
+    bool? active,
+    String? primaryPhoto,
+  }) => DatingProfile(
+    uid: uid,
+    name: name,
+    age: age,
+    gender: gender,
+    seeking: seeking,
+    bio: bio,
+    prompts: prompts,
+    interests: interests,
+    intention: intention,
+    cell: cell,
+    radiusKm: radiusKm,
+    hideDistance: hideDistance ?? this.hideDistance,
+    active: active ?? this.active,
+    status: status,
+    heightCm: heightCm,
+    work: work,
+    education: education,
+    primaryPhoto: primaryPhoto ?? this.primaryPhoto,
+  );
 
   static DatingProfile fromDoc(String uid, Map<String, dynamic> d) =>
       DatingProfile(
@@ -69,10 +105,7 @@ class DatingProfile {
         bio: d['bio'] as String? ?? '',
         prompts: [
           for (final p in d['prompts'] as List? ?? [])
-            {
-              'q': (p as Map)['q'] as String,
-              'a': p['a'] as String,
-            },
+            {'q': (p as Map)['q'] as String, 'a': p['a'] as String},
         ],
         interests: [...(d['interests'] as List? ?? []).cast<String>()],
         intention: d['intention'] as String,
@@ -80,6 +113,7 @@ class DatingProfile {
         radiusKm: d['radiusKm'] as int,
         hideDistance: d['hideDistance'] as bool,
         active: d['active'] as bool,
+        status: d['status'] as String? ?? 'PENDING',
         heightCm: d['heightCm'] as int?,
         work: d['work'] as String?,
         education: d['education'] as String?,
@@ -87,24 +121,25 @@ class DatingProfile {
       );
 
   Map<String, dynamic> toDoc() => {
-        'name': name,
-        'age': age,
-        'gender': gender,
-        'seeking': seeking,
-        'bio': bio,
-        'prompts': prompts,
-        'interests': interests,
-        'intention': intention,
-        'cell': cell,
-        'radiusKm': radiusKm,
-        'hideDistance': hideDistance,
-        'active': active,
-        if (heightCm != null) 'heightCm': heightCm,
-        if (work != null && work!.isNotEmpty) 'work': work,
-        if (education != null && education!.isNotEmpty) 'education': education,
-        if (primaryPhoto != null) 'primaryPhoto': primaryPhoto,
-        'updatedAt': FieldValue.serverTimestamp(),
-      };
+    'name': name,
+    'age': age,
+    'gender': gender,
+    'seeking': seeking,
+    'bio': bio,
+    'prompts': prompts,
+    'interests': interests,
+    'intention': intention,
+    'cell': cell,
+    'radiusKm': radiusKm,
+    'hideDistance': hideDistance,
+    'active': active,
+    'status': status,
+    if (heightCm != null) 'heightCm': heightCm,
+    if (work != null && work!.isNotEmpty) 'work': work,
+    if (education != null && education!.isNotEmpty) 'education': education,
+    if (primaryPhoto != null) 'primaryPhoto': primaryPhoto,
+    'updatedAt': FieldValue.serverTimestamp(),
+  };
 
   static const intentions = {
     'RELATIONSHIP': 'A relationship',
@@ -148,19 +183,18 @@ class HumbleMatch {
   String? get otherPhoto => photos[otherUid];
   bool get open => status == 'OPEN';
   DateTime get expiresAt => createdAt.add(const Duration(hours: 24));
-  bool get expired =>
-      firstMoveAt == null && DateTime.now().isAfter(expiresAt);
+  bool get expired => firstMoveAt == null && DateTime.now().isAfter(expiresAt);
 
   static HumbleMatch fromDoc(String id, Map<String, dynamic> d) => HumbleMatch(
-        id: id,
-        users: [...(d['users'] as List).cast<String>()],
-        status: d['status'] as String,
-        createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
-        names: {...?(d['names'] as Map?)?.cast<String, String>()},
-        photos: {...?(d['photos'] as Map?)?.cast<String, String>()},
-        firstMoveAt: (d['firstMoveAt'] as Timestamp?)?.toDate(),
-        closedBy: d['closedBy'] as String?,
-      );
+    id: id,
+    users: [...(d['users'] as List).cast<String>()],
+    status: d['status'] as String,
+    createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+    names: {...?(d['names'] as Map?)?.cast<String, String>()},
+    photos: {...?(d['photos'] as Map?)?.cast<String, String>()},
+    firstMoveAt: (d['firstMoveAt'] as Timestamp?)?.toDate(),
+    closedBy: d['closedBy'] as String?,
+  );
 }
 
 class ChatMessage {
@@ -197,21 +231,34 @@ final authStateProvider = StreamProvider<User?>(
 );
 
 /// null while loading. (consented, hasProfile) drives routing.
-final gateProvider = FutureProvider<({bool consented, bool hasProfile})>(
-  (ref) async {
-    ref.watch(authStateProvider);
-    if (_auth.currentUser == null) {
-      return (consented: false, hasProfile: false);
-    }
-    final results = await Future.wait([
-      _db.doc('private/$myUid').get(),
-      _db.doc('profiles/$myUid').get(),
-    ]);
-    final private = results[0].data();
-    final consented = private != null && !private.containsKey('revokedAt');
-    return (consented: consented, hasProfile: results[1].exists);
-  },
-);
+final gateProvider = FutureProvider<({bool consented, bool hasProfile})>((
+  ref,
+) async {
+  ref.watch(authStateProvider);
+  if (_auth.currentUser == null) {
+    return (consented: false, hasProfile: false);
+  }
+  final results = await Future.wait([
+    _db.doc('private/$myUid').get(),
+    _db.doc('profiles/$myUid').get(),
+  ]);
+  final private = results[0].data();
+  final consented = private != null && !private.containsKey('revokedAt');
+  // Self-heal profiles written before the review model existed: a
+  // status-less doc matches neither the deck query nor the review queue,
+  // so resubmit it as PENDING the first time we see it.
+  final profile = results[1].data();
+  if (profile != null && !profile.containsKey('status')) {
+    await _db
+        .doc('profiles/$myUid')
+        .update({
+          'status': 'PENDING',
+          'updatedAt': FieldValue.serverTimestamp(),
+        })
+        .catchError((_) {});
+  }
+  return (consented: consented, hasProfile: results[1].exists);
+});
 
 // ---------------------------------------------------------------------------
 // consent + private doc
@@ -226,9 +273,19 @@ abstract final class ConsentRepo {
         'consentAt': FieldValue.serverTimestamp(),
       });
 
-  static Future<void> revoke() => _db.doc('private/$myUid').update({
-        'revokedAt': FieldValue.serverTimestamp(),
-      });
+  /// Revocation must remove the card from every deck IMMEDIATELY, not
+  /// merely when the purge finishes. Snooze first — after revokedAt lands,
+  /// eligibility is gone and the profile can only be deleted, not edited —
+  /// so even an interrupted purge leaves nothing discoverable.
+  static Future<void> revoke() async {
+    await _db
+        .doc('profiles/$myUid')
+        .update({'active': false, 'updatedAt': FieldValue.serverTimestamp()})
+        .catchError((_) {});
+    await _db.doc('private/$myUid').update({
+      'revokedAt': FieldValue.serverTimestamp(),
+    });
+  }
 
   /// Read-only view of the immutable DOB, for computing the display age.
   static Future<DateTime?> birthDate() async {
@@ -260,12 +317,10 @@ abstract final class ConsentRepo {
         if (m.data()['status'] == 'OPEN')
           m.reference.update({'status': 'CLOSED', 'closedBy': uid}),
     ]);
-    for (final s
-        in (await _db.collection('swipes/$uid/out').get()).docs) {
+    for (final s in (await _db.collection('swipes/$uid/out').get()).docs) {
       await s.reference.delete();
     }
-    for (final p
-        in (await _db.collection('photos/$uid/items').get()).docs) {
+    for (final p in (await _db.collection('photos/$uid/items').get()).docs) {
       await FirebaseStorage.instance
           .ref((p.data()['path'] as String))
           .delete()
@@ -287,9 +342,10 @@ abstract final class ConsentRepo {
 final myProfileProvider = StreamProvider<DatingProfile?>((ref) {
   ref.watch(authStateProvider);
   if (_auth.currentUser == null) return const Stream.empty();
-  return _db.doc('profiles/$myUid').snapshots().map(
-        (s) => s.exists ? DatingProfile.fromDoc(s.id, s.data()!) : null,
-      );
+  return _db
+      .doc('profiles/$myUid')
+      .snapshots()
+      .map((s) => s.exists ? DatingProfile.fromDoc(s.id, s.data()!) : null);
 });
 
 abstract final class ProfileRepo {
@@ -303,20 +359,25 @@ abstract final class ProfileRepo {
 final myPhotosProvider = StreamProvider<List<PhotoItem>>((ref) {
   ref.watch(authStateProvider);
   if (_auth.currentUser == null) return const Stream.empty();
-  return _db.collection('photos/$myUid/items').snapshots().map((s) => [
-        for (final d in s.docs)
-          PhotoItem(
-            id: d.id,
-            path: d.data()['path'] as String,
-            status: d.data()['status'] as String,
-            order: d.data()['order'] as int? ?? 0,
-          ),
-      ]..sort((a, b) => a.order.compareTo(b.order)));
+  return _db
+      .collection('photos/$myUid/items')
+      .snapshots()
+      .map(
+        (s) => [
+          for (final d in s.docs)
+            PhotoItem(
+              id: d.id,
+              path: d.data()['path'] as String,
+              status: d.data()['status'] as String,
+              order: d.data()['order'] as int? ?? 0,
+            ),
+        ]..sort((a, b) => a.order.compareTo(b.order)),
+      );
 });
 
 abstract final class PhotoRepo {
-  /// Upload then register PENDING — invisible to everyone else until the
-  /// moderation function stamps it LIVE.
+  /// Upload then register PENDING — invisible to everyone else until a
+  /// reviewer (or, on Blaze, the Vision function) stamps it LIVE.
   static Future<void> upload(File file, int order) async {
     final id = _db.collection('x').doc().id;
     final path = 'photos/$myUid/$id';
@@ -358,8 +419,9 @@ abstract final class PhotoRepo {
 // deck
 
 /// Local-only discovery filters (never synced; the deck is client-built).
-final deckFiltersProvider =
-    StateProvider<({int ageMin, int ageMax})>((_) => (ageMin: 18, ageMax: 99));
+final deckFiltersProvider = StateProvider<({int ageMin, int ageMax})>(
+  (_) => (ageMin: 18, ageMax: 99),
+);
 
 /// Uids whose swipe the rules refused this session — usually someone who
 /// blocked me, which the deck cannot see coming (you can't read who blocked
@@ -372,7 +434,9 @@ final deckHiddenProvider = StateProvider<Set<String>>((ref) {
 
 final deckProvider = FutureProvider.autoDispose<List<DeckCard>>((ref) async {
   final mine = ref.watch(myProfileProvider).valueOrNull;
-  if (mine == null || !mine.active) return [];
+  // No deck until the owner's own card is review-approved: rules would
+  // refuse every swipe anyway, and the deck screen explains the wait.
+  if (mine == null || !mine.active || !mine.live) return [];
   final filters = ref.watch(deckFiltersProvider);
   final hidden = ref.watch(deckHiddenProvider);
 
@@ -395,11 +459,13 @@ final deckProvider = FutureProvider.autoDispose<List<DeckCard>>((ref) async {
   final prefixes = <String>{};
   for (var dy = -rows; dy <= rows; dy++) {
     for (var dx = -cols; dx <= cols; dx++) {
-      prefixes.add(geohashEncode(
-        (center.lat + dy * cellLatDeg).clamp(-90.0, 90.0),
-        (center.lng + dx * cellLngDeg + 540.0) % 360.0 - 180.0,
-        precision: 4,
-      ));
+      prefixes.add(
+        geohashEncode(
+          (center.lat + dy * cellLatDeg).clamp(-90.0, 90.0),
+          (center.lng + dx * cellLngDeg + 540.0) % 360.0 - 180.0,
+          precision: 4,
+        ),
+      );
     }
   }
 
@@ -417,8 +483,11 @@ final deckProvider = FutureProvider.autoDispose<List<DeckCard>>((ref) async {
     final snap = await _db
         .collection('profiles')
         .where('active', isEqualTo: true)
+        .where('status', isEqualTo: 'LIVE')
         .orderBy('cell')
-        .startAt([prefix]).endAt(['$prefix\uf8ff']).get();
+        .startAt([prefix])
+        .endAt(['$prefix\uf8ff'])
+        .get();
     for (final d in snap.docs) {
       if (d.id == myUid ||
           swiped.contains(d.id) ||
@@ -441,7 +510,9 @@ final deckProvider = FutureProvider.autoDispose<List<DeckCard>>((ref) async {
       final km = cellDistanceKm(mine.cell, p.cell);
       final radius = math.min(mine.radiusKm, p.radiusKm).toDouble();
       if (km > radius + 3.5) continue;
-      cards.add(DeckCard(profile: p, bucket: distanceBucket(mine.cell, p.cell)));
+      cards.add(
+        DeckCard(profile: p, bucket: distanceBucket(mine.cell, p.cell)),
+      );
     }
   }
   cards.shuffle(math.Random());
@@ -571,34 +642,39 @@ final matchesProvider = StreamProvider<List<HumbleMatch>>((ref) {
       .orderBy('createdAt', descending: true)
       .snapshots()
       .map((s) {
-    final out = <HumbleMatch>[];
-    for (final d in s.docs) {
-      try {
-        out.add(HumbleMatch.fromDoc(d.id, d.data()));
-      } catch (_) {
-        // One malformed match doc must never blank the whole list.
-      }
-    }
-    return out;
-  });
+        final out = <HumbleMatch>[];
+        for (final d in s.docs) {
+          try {
+            out.add(HumbleMatch.fromDoc(d.id, d.data()));
+          } catch (_) {
+            // One malformed match doc must never blank the whole list.
+          }
+        }
+        return out;
+      });
 });
 
 final messagesProvider = StreamProvider.autoDispose
-    .family<List<ChatMessage>, String>((ref, matchId) => _db
-        .collection('matches/$matchId/messages')
-        .orderBy('at', descending: true)
-        .limit(200)
-        .snapshots()
-        .map((s) => [
+    .family<List<ChatMessage>, String>(
+      (ref, matchId) => _db
+          .collection('matches/$matchId/messages')
+          .orderBy('at', descending: true)
+          .limit(200)
+          .snapshots()
+          .map(
+            (s) => [
               for (final d in s.docs)
                 ChatMessage(
                   id: d.id,
                   senderId: d.data()['senderId'] as String,
                   text: d.data()['text'] as String,
-                  at: (d.data()['at'] as Timestamp?)?.toDate() ??
+                  at:
+                      (d.data()['at'] as Timestamp?)?.toDate() ??
                       DateTime.now(),
                 ),
-            ]));
+            ],
+          ),
+    );
 
 abstract final class MatchRepo {
   static Future<void> send(HumbleMatch match, String text) async {
@@ -606,8 +682,8 @@ abstract final class MatchRepo {
       // Stamp the first move so the 24h clock stops; rules accept it once.
       await _db
           .doc('matches/${match.id}')
-          .update({'firstMoveAt': FieldValue.serverTimestamp()}).catchError(
-              (_) {});
+          .update({'firstMoveAt': FieldValue.serverTimestamp()})
+          .catchError((_) {});
     }
     await _db.collection('matches/${match.id}/messages').add({
       'senderId': myUid,
@@ -616,11 +692,9 @@ abstract final class MatchRepo {
     });
   }
 
-  static Future<void> close(HumbleMatch match) =>
-      _db.doc('matches/${match.id}').update({
-        'status': 'CLOSED',
-        'closedBy': myUid,
-      });
+  static Future<void> close(HumbleMatch match) => _db
+      .doc('matches/${match.id}')
+      .update({'status': 'CLOSED', 'closedBy': myUid});
 }
 
 // ---------------------------------------------------------------------------
@@ -658,4 +732,66 @@ abstract final class SafetyRepo {
     });
     await block(uid);
   }
+}
+
+// ---------------------------------------------------------------------------
+// review desk (admin)
+
+/// Whether the signed-in user is on the reviewer roster. Membership is an
+/// admins/{uid} doc created in the Firebase console — clients can only
+/// check their own.
+final amAdminProvider = FutureProvider<bool>((ref) async {
+  ref.watch(authStateProvider);
+  if (_auth.currentUser == null) return false;
+  return (await _db.doc('admins/$myUid').get()).exists;
+});
+
+/// The review queue: every profile awaiting a verdict, oldest edit first.
+final reviewQueueProvider = StreamProvider.autoDispose<List<DatingProfile>>((
+  ref,
+) {
+  ref.watch(authStateProvider);
+  if (_auth.currentUser == null) return const Stream.empty();
+  return _db
+      .collection('profiles')
+      .where('status', isEqualTo: 'PENDING')
+      .orderBy('updatedAt')
+      .snapshots()
+      .map((s) {
+        final out = <DatingProfile>[];
+        for (final d in s.docs) {
+          try {
+            out.add(DatingProfile.fromDoc(d.id, d.data()));
+          } catch (_) {
+            // A malformed doc must not stall the whole queue.
+          }
+        }
+        return out;
+      });
+});
+
+abstract final class AdminRepo {
+  /// The verdict. Rules let admins change status and nothing else.
+  static Future<void> setProfileStatus(String uid, String status) =>
+      _db.doc('profiles/$uid').update({'status': status});
+
+  /// Every photo of a user, all statuses — reviewers see the originals.
+  static Future<List<PhotoItem>> photosOf(String uid) async {
+    final snap = await _db.collection('photos/$uid/items').get();
+    return [
+      for (final d in snap.docs)
+        PhotoItem(
+          id: d.id,
+          path: d.data()['path'] as String,
+          status: d.data()['status'] as String,
+          order: d.data()['order'] as int? ?? 0,
+        ),
+    ]..sort((a, b) => a.order.compareTo(b.order));
+  }
+
+  static Future<void> setPhotoStatus(
+    String uid,
+    String photoId,
+    String status,
+  ) => _db.doc('photos/$uid/items/$photoId').update({'status': status});
 }

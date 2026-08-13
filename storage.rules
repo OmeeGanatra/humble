@@ -1,7 +1,8 @@
 rules_version = '2';
 
-// Photo originals. Upload is owner-only and capped; reads require either
-// ownership or a LIVE moderation verdict on the matching Firestore photo
+// Photo originals. Upload is owner-only and capped; reads require
+// ownership, reviewer membership (to see PENDING originals in the review
+// desk), or a LIVE moderation verdict on the matching Firestore photo
 // doc — the object itself honors moderation-before-visibility.
 service firebase.storage {
   match /b/{bucket}/o {
@@ -12,6 +13,8 @@ service firebase.storage {
       allow read: if request.auth != null
         && (
           request.auth.uid == uid
+          || firestore.exists(
+               /databases/(default)/documents/admins/$(request.auth.uid))
           || firestore.get(
                /databases/(default)/documents/photos/$(uid)/items/$(photoId)
              ).data.status == 'LIVE'

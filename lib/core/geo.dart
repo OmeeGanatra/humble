@@ -79,7 +79,8 @@ double cellDistanceKm(String a, String b) {
   const r = 6371.0;
   final dLat = (cb.lat - ca.lat) * math.pi / 180;
   final dLng = (cb.lng - ca.lng) * math.pi / 180;
-  final h = math.sin(dLat / 2) * math.sin(dLat / 2) +
+  final h =
+      math.sin(dLat / 2) * math.sin(dLat / 2) +
       math.cos(ca.lat * math.pi / 180) *
           math.cos(cb.lat * math.pi / 180) *
           math.sin(dLng / 2) *

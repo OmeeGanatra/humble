@@ -7,9 +7,26 @@ import '../../core/theme.dart';
 import '../../data/repos.dart';
 
 const kInterests = [
-  'Music', 'Films', 'Books', 'Food', 'Travel', 'Fitness', 'Art', 'Gaming',
-  'Cricket', 'Football', 'Hiking', 'Coffee', 'Chai', 'Comedy', 'Dancing',
-  'Photography', 'Cooking', 'Startups', 'Poetry', 'Astronomy',
+  'Music',
+  'Films',
+  'Books',
+  'Food',
+  'Travel',
+  'Fitness',
+  'Art',
+  'Gaming',
+  'Cricket',
+  'Football',
+  'Hiking',
+  'Coffee',
+  'Chai',
+  'Comedy',
+  'Dancing',
+  'Photography',
+  'Cooking',
+  'Startups',
+  'Poetry',
+  'Astronomy',
 ];
 
 const kPromptQuestions = [
@@ -35,10 +52,13 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
   late final _name = TextEditingController(text: widget.existing?.name ?? '');
   late final _bio = TextEditingController(text: widget.existing?.bio ?? '');
   late final _work = TextEditingController(text: widget.existing?.work ?? '');
-  late final _education =
-      TextEditingController(text: widget.existing?.education ?? '');
+  late final _education = TextEditingController(
+    text: widget.existing?.education ?? '',
+  );
   late String _gender = widget.existing?.gender ?? 'W';
-  late final Set<String> _seeking = {...widget.existing?.seeking ?? ['W', 'M', 'NB']};
+  late final Set<String> _seeking = {
+    ...widget.existing?.seeking ?? ['W', 'M', 'NB'],
+  };
   late String _intention = widget.existing?.intention ?? 'FIGURING_OUT';
   late final Set<String> _interests = {...widget.existing?.interests ?? []};
   late int _radiusKm = widget.existing?.radiusKm ?? 25;
@@ -88,8 +108,7 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
         bio: _bio.text.trim(),
         prompts: [
           for (final p in _prompts)
-            if (p.a.text.trim().isNotEmpty)
-              {'q': p.q, 'a': p.a.text.trim()},
+            if (p.a.text.trim().isNotEmpty) {'q': p.q, 'a': p.a.text.trim()},
         ],
         interests: _interests.toList()..sort(),
         intention: _intention,
@@ -97,6 +116,9 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
         radiusKm: _radiusKm,
         hideDistance: widget.existing?.hideDistance ?? false,
         active: widget.existing?.active ?? true,
+        // Every save from this screen is a content edit: it goes back
+        // into the review queue. Rules enforce the same.
+        status: 'PENDING',
         work: _work.text.trim(),
         education: _education.text.trim(),
         primaryPhoto: widget.existing?.primaryPhoto,
@@ -106,9 +128,11 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
       ref.invalidate(myProfileProvider);
       if (mounted && widget.existing != null) Navigator.of(context).pop();
     } on Exception catch (e) {
-      setState(() => _error = e.toString().contains('location')
-          ? 'Humble needs your coarse location to show people nearby.'
-          : 'Could not save — check the fields and try again.');
+      setState(
+        () => _error = e.toString().contains('location')
+            ? 'Humble needs your coarse location to show people nearby.'
+            : 'Could not save — check the fields and try again.',
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -132,7 +156,9 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
             textCapitalization: TextCapitalization.words,
             maxLength: 40,
             decoration: const InputDecoration(
-              labelText: 'First name', counterText: ''),
+              labelText: 'First name',
+              counterText: '',
+            ),
           ),
           const SizedBox(height: H.s3),
           Text('I am', style: text.labelSmall),
@@ -190,7 +216,9 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
             maxLines: 3,
             maxLength: 400,
             decoration: const InputDecoration(
-              labelText: 'About you', counterText: ''),
+              labelText: 'About you',
+              counterText: '',
+            ),
           ),
           const SizedBox(height: H.s3),
           Text('Interests (up to 8)', style: text.labelSmall),
@@ -225,9 +253,7 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
                   children: [
                     Row(
                       children: [
-                        Expanded(
-                          child: Text(p.q, style: text.titleMedium),
-                        ),
+                        Expanded(child: Text(p.q, style: text.titleMedium)),
                         IconButton(
                           icon: const Icon(Icons.close, size: 18),
                           onPressed: () => setState(() => _prompts.remove(p)),
@@ -238,7 +264,9 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
                       controller: p.a,
                       maxLength: 160,
                       decoration: const InputDecoration(
-                        counterText: '', hintText: 'Your answer'),
+                        counterText: '',
+                        hintText: 'Your answer',
+                      ),
                     ),
                   ],
                 ),
@@ -279,14 +307,18 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
             controller: _work,
             maxLength: 60,
             decoration: const InputDecoration(
-              labelText: 'Work (optional)', counterText: ''),
+              labelText: 'Work (optional)',
+              counterText: '',
+            ),
           ),
           const SizedBox(height: H.s2),
           TextField(
             controller: _education,
             maxLength: 60,
             decoration: const InputDecoration(
-              labelText: 'Education (optional)', counterText: ''),
+              labelText: 'Education (optional)',
+              counterText: '',
+            ),
           ),
           const SizedBox(height: H.s3),
           Text('Discovery radius: $_radiusKm km', style: text.labelSmall),
@@ -302,15 +334,15 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
               padding: const EdgeInsets.only(bottom: H.s2),
               child: Text(
                 _error!,
-                style: text.bodyMedium
-                    ?.copyWith(color: Theme.of(context).colorScheme.error),
+                style: text.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                ),
               ),
             ),
           FilledButton(
-            onPressed:
-                _name.text.trim().isEmpty || _seeking.isEmpty || _busy
-                    ? null
-                    : _save,
+            onPressed: _name.text.trim().isEmpty || _seeking.isEmpty || _busy
+                ? null
+                : _save,
             child: Text(widget.existing == null ? "I'm ready" : 'Save'),
           ),
           const SizedBox(height: H.s5),
