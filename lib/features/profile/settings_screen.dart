@@ -51,7 +51,7 @@ class SettingsScreen extends ConsumerWidget {
                     'Hide me from every deck. Matches stay.',
                   ),
                   value: !profile.active,
-                  activeThumbColor: H.wine,
+                  activeThumbColor: H.accent,
                   onChanged: (snoozed) =>
                       ProfileRepo.save(profile.copyWith(active: !snoozed)),
                 ),
@@ -60,7 +60,7 @@ class SettingsScreen extends ConsumerWidget {
                   title: const Text('Hide my distance'),
                   subtitle: const Text('Cards show no distance bucket at all.'),
                   value: profile.hideDistance,
-                  activeThumbColor: H.wine,
+                  activeThumbColor: H.accent,
                   onChanged: (hide) =>
                       ProfileRepo.save(profile.copyWith(hideDistance: hide)),
                 ),
@@ -247,7 +247,7 @@ class ProfileHeader extends StatelessWidget {
                   _ => 'In review',
                 },
                 style: text.bodySmall?.copyWith(
-                  color: profile.live ? H.sage : H.wine,
+                  color: profile.live ? H.sage : H.accent,
                 ),
               ),
             ],
@@ -373,13 +373,13 @@ class _PhotoGrid extends ConsumerWidget {
             },
             child: Container(
               decoration: BoxDecoration(
-                border: Border.all(color: H.wine.withValues(alpha: 0.4)),
+                border: Border.all(color: H.accent.withValues(alpha: 0.4)),
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(Icons.add_a_photo_outlined, color: H.wine),
+                  const Icon(Icons.add_a_photo_outlined, color: H.accent),
                   const SizedBox(height: 4),
                   Text('Add', style: text.bodySmall),
                 ],

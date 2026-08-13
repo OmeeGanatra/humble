@@ -27,7 +27,7 @@ void showSafetySheet(
         mainAxisSize: MainAxisSize.min,
         children: [
           ListTile(
-            leading: const Icon(Icons.block, color: H.wine),
+            leading: const Icon(Icons.block, color: H.accent),
             title: Text('Block $name'),
             subtitle: const Text(
               'Permanent, both directions. They are never told.',
@@ -65,7 +65,7 @@ void showSafetySheet(
             },
           ),
           ListTile(
-            leading: const Icon(Icons.flag_outlined, color: H.wine),
+            leading: const Icon(Icons.flag_outlined, color: H.accent),
             title: Text('Report $name'),
             subtitle: const Text(
               'Reviewed by a human. Acknowledged within 24 hours.',
@@ -116,7 +116,7 @@ void _showReportFlow(
                   reason == r
                       ? Icons.radio_button_checked
                       : Icons.radio_button_off,
-                  color: reason == r ? H.wine : null,
+                  color: reason == r ? H.accent : null,
                   size: 20,
                 ),
                 title: Text(r),

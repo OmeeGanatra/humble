@@ -83,7 +83,7 @@ class MatchesScreen extends ConsumerWidget {
                           ? null
                           : clock.isEmpty
                           ? H.sage
-                          : H.wine,
+                          : H.accent,
                     ),
                   ),
                   trailing: dead

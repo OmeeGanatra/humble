@@ -23,7 +23,7 @@ something to talk about.
 
 ## Brand assets
 
-The mark is a Georgia lowercase `h` whose full stop is a wine heart. Both
+The mark is a Georgia lowercase `h` whose full stop is a burnt-orange heart. Both
 the icon and the wordmark are generated, not hand-drawn — re-run these
 after any palette change:
 

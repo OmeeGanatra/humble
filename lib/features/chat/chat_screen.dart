@@ -190,7 +190,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                             const SizedBox(width: H.s2),
                             IconButton.filled(
                               style: IconButton.styleFrom(
-                                backgroundColor: H.wine,
+                                backgroundColor: H.accent,
                               ),
                               onPressed: _sending ? null : () => _send(match),
                               icon: const Icon(Icons.arrow_upward),
@@ -219,7 +219,7 @@ class _SystemLine extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(H.s3),
         decoration: BoxDecoration(
-          color: H.blush.withValues(alpha: 0.6),
+          color: H.accentSoft.withValues(alpha: 0.6),
           borderRadius: BorderRadius.circular(16),
         ),
         child: Text(
@@ -250,7 +250,7 @@ class _Bubble extends StatelessWidget {
           maxWidth: MediaQuery.sizeOf(context).width * 0.75,
         ),
         decoration: BoxDecoration(
-          color: mine ? H.wine : scheme.surfaceContainerHighest,
+          color: mine ? H.accent : scheme.surfaceContainerHighest,
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(18),
             topRight: const Radius.circular(18),

@@ -6,7 +6,7 @@
 // writes design/icon-1024.png and the logo PNGs, after which
 // tool/apply_icon.sh fans the icon out into the iOS AppIcon set.
 //
-// The mark: a lowercase Georgia "h" ending in a small wine heart as its
+// The mark: a lowercase Georgia "h" ending in a small accent heart as its
 // full stop — humble, literal, and quietly a dating app.
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -16,8 +16,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const paper = Color(0xFFFAF5EF);
-const wine = Color(0xFF9E3B54);
-const wineDeep = Color(0xFF7C2C42);
+const accent = Color(0xFFB84E18);
+const accentDeep = Color(0xFF96400F);
 const darkInk = Color(0xFFF4EDE5);
 
 Future<void> loadGeorgia() async {
@@ -85,12 +85,9 @@ void drawMark(
   final x0 = (w - markW) / 2;
   tp.paint(canvas, Offset(x0, baseline - toBaseline));
   canvas.drawPath(
-    heart(
-      Offset(x0 + tp.width + gap + 0.55 * hs, baseline - 0.5 * hs),
-      hs,
-    ),
+    heart(Offset(x0 + tp.width + gap + 0.55 * hs, baseline - 0.5 * hs), hs),
     Paint()
-      ..color = wine
+      ..color = accent
       ..isAntiAlias = true,
   );
 }
@@ -113,7 +110,7 @@ void main() {
     {
       final rec = ui.PictureRecorder();
       final canvas = Canvas(rec);
-      drawMark(canvas, 1024, 1024, 'h', 700, ink: wineDeep, bg: paper);
+      drawMark(canvas, 1024, 1024, 'h', 700, ink: accentDeep, bg: paper);
       await savePng(rec.endRecording(), 1024, 1024, 'design/icon-1024.png');
     }
 
@@ -124,7 +121,7 @@ void main() {
     ]) {
       final rec = ui.PictureRecorder();
       final canvas = Canvas(rec);
-      drawMark(canvas, 1600, 520, 'humble', 240, ink: wineDeep, bg: bg);
+      drawMark(canvas, 1600, 520, 'humble', 240, ink: accentDeep, bg: bg);
       await savePng(rec.endRecording(), 1600, 520, name);
     }
 
@@ -133,7 +130,7 @@ void main() {
     // its own dark variant) shows through; the ink switches with it, so a
     // dark-mode launch never flashes a light screen before the app.
     const launchDir = 'ios/Runner/Assets.xcassets/LaunchImage.imageset';
-    for (final (suffix, ink) in [('', wineDeep), ('Dark', darkInk)]) {
+    for (final (suffix, ink) in [('', accentDeep), ('Dark', darkInk)]) {
       for (final scale in [1, 2, 3]) {
         final w = 280 * scale, h = 84 * scale;
         final rec = ui.PictureRecorder();
@@ -147,7 +144,12 @@ void main() {
           ink: ink,
         );
         final at = scale == 1 ? '' : '@${scale}x';
-        await savePng(rec.endRecording(), w, h, '$launchDir/LaunchImage$suffix$at.png');
+        await savePng(
+          rec.endRecording(),
+          w,
+          h,
+          '$launchDir/LaunchImage$suffix$at.png',
+        );
       }
     }
   });

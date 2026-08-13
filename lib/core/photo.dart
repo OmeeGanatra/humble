@@ -62,7 +62,7 @@ class _Monogram extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [H.blush, H.sand],
+          colors: [H.accentSoft, H.sand],
         ),
       ),
       alignment: Alignment.center,
@@ -72,7 +72,7 @@ class _Monogram extends StatelessWidget {
           fontFamily: 'Georgia',
           fontSize: 64,
           fontWeight: FontWeight.w700,
-          color: H.wineDeep,
+          color: H.accentDeep,
         ),
       ),
     );

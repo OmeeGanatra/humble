@@ -51,11 +51,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (i) => setState(() => _index = i),
-        indicatorColor: H.blush,
+        indicatorColor: H.accentSoft,
         destinations: [
           const NavigationDestination(
             icon: Icon(Icons.style_outlined),
-            selectedIcon: Icon(Icons.style, color: H.wine),
+            selectedIcon: Icon(Icons.style, color: H.accent),
             label: 'Deck',
           ),
           NavigationDestination(
@@ -64,12 +64,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               label: Text('$openMatches'),
               child: const Icon(Icons.favorite_outline),
             ),
-            selectedIcon: const Icon(Icons.favorite, color: H.wine),
+            selectedIcon: const Icon(Icons.favorite, color: H.accent),
             label: 'Matches',
           ),
           const NavigationDestination(
             icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person, color: H.wine),
+            selectedIcon: Icon(Icons.person, color: H.accent),
             label: 'You',
           ),
         ],

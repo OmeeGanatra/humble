@@ -286,7 +286,7 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
                         opacity: passOpacity,
                         child: const _Stamp(
                           label: 'PASS',
-                          color: H.wine,
+                          color: H.accent,
                           angle: -0.15,
                         ),
                       ),
@@ -468,7 +468,7 @@ class _CardState extends ConsumerState<_Card> {
                   const SizedBox(height: 2),
                   Text(
                     DatingProfile.intentions[p.intention] ?? '',
-                    style: text.bodySmall?.copyWith(color: H.wine),
+                    style: text.bodySmall?.copyWith(color: H.accent),
                   ),
                   if (p.work?.isNotEmpty == true ||
                       p.education?.isNotEmpty == true) ...[
@@ -506,7 +506,7 @@ class _CardState extends ConsumerState<_Card> {
                       padding: const EdgeInsets.all(H.s3),
                       decoration: BoxDecoration(
                         border: Border.all(
-                          color: H.wine.withValues(alpha: 0.25),
+                          color: H.accent.withValues(alpha: 0.25),
                         ),
                         borderRadius: BorderRadius.circular(16),
                       ),
@@ -515,7 +515,7 @@ class _CardState extends ConsumerState<_Card> {
                         children: [
                           Text(
                             prompt['q']!,
-                            style: text.labelSmall?.copyWith(color: H.wine),
+                            style: text.labelSmall?.copyWith(color: H.accent),
                           ),
                           const SizedBox(height: 4),
                           Text(prompt['a']!, style: text.bodyLarge),

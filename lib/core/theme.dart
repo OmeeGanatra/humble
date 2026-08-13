@@ -1,17 +1,17 @@
 import 'package:flutter/material.dart';
 
-/// Humble's look: warm paper, espresso ink, a single wine accent. The
+/// Humble's look: warm paper, espresso ink, a single burnt-orange accent.
 /// deliberate opposite of a neon glass app — quiet, confident, soft edges.
 abstract final class H {
   static const paper = Color(0xFFFAF5EF);
   static const card = Color(0xFFFFFDF9);
   static const ink = Color(0xFF26201B);
   static const inkSoft = Color(0xFF6E635A);
-  static const wine = Color(0xFF9E3B54);
-  static const wineDeep = Color(0xFF7C2C42);
+  static const accent = Color(0xFFB84E18);
+  static const accentDeep = Color(0xFF96400F);
   static const sage = Color(0xFF7A8B6F);
   static const sand = Color(0xFFEADFD2);
-  static const blush = Color(0xFFF3E3E0);
+  static const accentSoft = Color(0xFFF8E6DA);
 
   static const darkPaper = Color(0xFF1B1613);
   static const darkCard = Color(0xFF272019);
@@ -35,7 +35,7 @@ ThemeData humbleTheme(Brightness brightness) {
 
   final scheme = ColorScheme(
     brightness: brightness,
-    primary: H.wine,
+    primary: H.accent,
     onPrimary: Colors.white,
     secondary: H.sage,
     onSecondary: Colors.white,
@@ -89,7 +89,7 @@ ThemeData humbleTheme(Brightness brightness) {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: H.wine,
+        backgroundColor: H.accent,
         foregroundColor: Colors.white,
         minimumSize: const Size.fromHeight(52),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(H.r)),
@@ -121,11 +121,11 @@ ThemeData humbleTheme(Brightness brightness) {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: H.wine, width: 1.6),
+        borderSide: const BorderSide(color: H.accent, width: 1.6),
       ),
     ),
     chipTheme: ChipThemeData(
-      backgroundColor: dark ? const Color(0xFF322A21) : H.blush,
+      backgroundColor: dark ? const Color(0xFF322A21) : H.accentSoft,
       side: BorderSide.none,
       labelStyle: TextStyle(color: ink, fontSize: 13),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),

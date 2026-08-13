@@ -23,8 +23,8 @@ class AdminScreen extends ConsumerWidget {
         appBar: AppBar(
           title: const Text('Review'),
           bottom: TabBar(
-            labelColor: H.wine,
-            indicatorColor: H.wine,
+            labelColor: H.accent,
+            indicatorColor: H.accent,
             tabs: [
               Tab(
                 text: pendingCount == 0
@@ -194,14 +194,14 @@ class _ReportCardState extends ConsumerState<_ReportCard> {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: r.ackOverdue ? scheme.error : H.blush,
+                    color: r.ackOverdue ? scheme.error : H.accentSoft,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
                     clock,
                     style: TextStyle(
                       fontSize: 11,
-                      color: r.ackOverdue ? Colors.white : H.wineDeep,
+                      color: r.ackOverdue ? Colors.white : H.accentDeep,
                     ),
                   ),
                 ),
@@ -355,7 +355,7 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
               const SizedBox(height: H.s2),
               Text(
                 prompt['q'] ?? '',
-                style: text.labelSmall?.copyWith(color: H.wine),
+                style: text.labelSmall?.copyWith(color: H.accent),
               ),
               Text(prompt['a'] ?? '', style: text.bodyMedium),
             ],
