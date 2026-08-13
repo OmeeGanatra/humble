@@ -138,14 +138,18 @@ Deleting your account removes, permanently: your profile, your photos
 (files and records), your swipes, your daily counters, your date of birth
 and consent record, **the messages you sent**, and your login itself.
 
+Your name and photo are removed from your matches too: the conversation
+record survives for the other person, because it is their record of their
+own chat, but your first name and photo reference are stripped out of it
+and you appear only as "Someone".
+
 Be aware of what does **not** disappear, so this is not a surprise:
 
-- **Your open matches are closed rather than erased.** The other person
-  keeps the match record, which contains the first name you used and a
-  reference to your former primary photo. The photo file itself is deleted,
-  so it will no longer load.
+- **The match itself is closed rather than erased**, in the redacted form
+  just described.
 - **Messages the other person sent stay with them.** We delete your side of
-  the conversation, not theirs.
+  the conversation, not theirs. If they quoted something you wrote inside
+  their own message, that text is part of their message and remains.
 - **Blocks are permanent and are never deleted**, in either direction. They
   are what keeps a blocked person from reaching someone again, so removing
   them would defeat the safety promise.

@@ -15,6 +15,7 @@ import {
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   endAt,
   getDoc,
@@ -559,6 +560,71 @@ describe('chat', () => {
     // The purge path: enumerate own messages, then delete them.
     await assertSucceeds(getDoc(mine));
     await assertSucceeds(deleteDoc(mine));
+  });
+});
+
+describe('erasure — redacting yourself from a shared match', () => {
+  const seedIdentified = () =>
+    seedOpenMatch({
+      names: { [ANNA]: 'anna', [BEN]: 'ben' },
+      photos: { [ANNA]: `photos/${ANNA}/p1`, [BEN]: `photos/${BEN}/p1` },
+    });
+  const revokeAnna = () =>
+    updateDoc(doc(db(ANNA), 'private', ANNA), { revokedAt: serverTimestamp() });
+
+  test('frozen until consent is revoked, then strips my own keys', async () => {
+    await seedIdentified();
+    const match = doc(db(ANNA), 'matches', PAIR);
+    await assertFails(updateDoc(match, { [`names.${ANNA}`]: deleteField() }));
+    await revokeAnna();
+    await assertSucceeds(
+      updateDoc(match, {
+        [`names.${ANNA}`]: deleteField(),
+        [`photos.${ANNA}`]: deleteField(),
+      }),
+    );
+    // The match itself survives — it is Ben's record of his own chat.
+    let after: Record<string, unknown> | undefined;
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      after = (await getDoc(doc(ctx.firestore(), 'matches', PAIR))).data();
+    });
+    expect(after?.users).toEqual([ANNA, BEN].sort());
+    expect(after?.names).toEqual({ [BEN]: 'ben' });
+    expect(after?.photos).toEqual({ [BEN]: `photos/${BEN}/p1` });
+  });
+
+  test("the counterpart's identity stays untouchable", async () => {
+    await seedIdentified();
+    await revokeAnna();
+    const match = doc(db(ANNA), 'matches', PAIR);
+    // Cannot erase Ben, cannot rewrite Ben, cannot ride other fields in.
+    await assertFails(updateDoc(match, { [`names.${BEN}`]: deleteField() }));
+    await assertFails(updateDoc(match, { [`names.${BEN}`]: 'not ben' }));
+    await assertFails(
+      updateDoc(match, {
+        [`names.${ANNA}`]: deleteField(),
+        status: 'CLOSED',
+      }),
+    );
+    await assertFails(
+      updateDoc(match, {
+        [`names.${ANNA}`]: deleteField(),
+        [`photos.${BEN}`]: `photos/${ANNA}/p1`,
+      }),
+    );
+  });
+
+  test('an outsider cannot redact anyone', async () => {
+    await seedIdentified();
+    await seedAdult(SAM);
+    await updateDoc(doc(db(SAM), 'private', SAM), {
+      revokedAt: serverTimestamp(),
+    });
+    await assertFails(
+      updateDoc(doc(db(SAM), 'matches', PAIR), {
+        [`names.${ANNA}`]: deleteField(),
+      }),
+    );
   });
 });
 

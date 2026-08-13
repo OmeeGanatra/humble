@@ -54,8 +54,12 @@ fires on mutual rejection** — two left swipes.
   revocation (a) snoozes the profile out of every deck before the flag
   even lands (afterwards the profile can only be deleted, not edited),
   (b) strips eligibility instantly (every rule checks it), and (c)
-  unlocks the purge path: own messages, matches closed, swipes, photos,
-  counters, profile, private doc, then the Auth account itself.
+  unlocks the purge path: own messages, matches closed *and self-redacted*
+  (the counterpart keeps their conversation, but the leaver's name and
+  photo are stripped from it — a third rules branch lets a revoked member
+  remove only their own keys from `names`/`photos`, never the other
+  person's), swipes, photos, counters, profile, private doc, then the Auth
+  account itself.
 
 ## Deviations from the spec (each forced by Spark-plan Firebase)
 

@@ -317,6 +317,19 @@ abstract final class ConsentRepo {
         if (m.data()['status'] == 'OPEN')
           m.reference.update({'status': 'CLOSED', 'closedBy': uid}),
     ]);
+    // Then strip my identity out of the shared records. The match doc has
+    // to survive — it is the other person's record of their own
+    // conversation — but my name and photo reference leave with me, so
+    // afterwards I show up only as "Someone".
+    await Future.wait([
+      for (final m in matches.docs)
+        m.reference
+            .update({
+              'names.$uid': FieldValue.delete(),
+              'photos.$uid': FieldValue.delete(),
+            })
+            .catchError((_) {}),
+    ]);
     for (final s in (await _db.collection('swipes/$uid/out').get()).docs) {
       await s.reference.delete();
     }

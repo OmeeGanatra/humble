@@ -315,11 +315,12 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(
              ['users', 'status', 'createdAt', 'names', 'photos']);
 
-      // Two legal transitions, and diff() pins every other field — users,
-      // createdAt, names, photos — exactly as created:
+      // Three legal transitions, and diff() pins every other field — users,
+      // createdAt — exactly as created:
       //  - either member CLOSES (leave/unmatch); terminal, no re-match.
       //  - a member stamps firstMoveAt once, before expiry (their first
       //    message rides in the same batch).
+      //  - a member who has REVOKED consent redacts themselves (below).
       allow update: if signedIn() && me() in members()
         && (
           (
@@ -335,6 +336,22 @@ service cloud.firestore {
             && request.time <= resource.data.createdAt + duration.value(24, 'h')
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['firstMoveAt'])
+          ) || (
+            // DPDP erasure. The match itself must survive — it is the
+            // counterpart's record of their own conversation — but the
+            // leaver's identity does not. Only the two identity maps may
+            // move, only the leaver's own keys inside them, and only out:
+            // the counterpart's name and photo are untouchable here, so
+            // this can strip an identity but never forge or steal one.
+            'revokedAt' in myPrivate()
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['names', 'photos'])
+            && !(me() in request.resource.data.names)
+            && !(me() in request.resource.data.photos)
+            && request.resource.data.names.diff(resource.data.names)
+                 .affectedKeys().hasOnly([me()])
+            && request.resource.data.photos.diff(resource.data.photos)
+                 .affectedKeys().hasOnly([me()])
           )
         );
 
