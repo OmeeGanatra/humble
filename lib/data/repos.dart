@@ -790,7 +790,83 @@ final reviewQueueProvider = StreamProvider.autoDispose<List<DatingProfile>>((
       });
 });
 
+class SafetyReport {
+  const SafetyReport({
+    required this.id,
+    required this.reporterId,
+    required this.reportedId,
+    required this.reason,
+    required this.detail,
+    required this.context,
+    required this.status,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String reporterId;
+  final String reportedId;
+  final String reason;
+  final String detail;
+  final List<String> context;
+  final String status; // OPEN | ACKED | RESOLVED
+  final DateTime createdAt;
+
+  /// The IT Rules 2021 clock, published in Settings and the privacy
+  /// policy: acknowledge within 24 h, resolve within 15 days.
+  Duration get ackDue =>
+      createdAt.add(const Duration(hours: 24)).difference(DateTime.now());
+  Duration get resolveDue =>
+      createdAt.add(const Duration(days: 15)).difference(DateTime.now());
+  bool get ackOverdue => status == 'OPEN' && ackDue.isNegative;
+
+  static SafetyReport fromDoc(String id, Map<String, dynamic> d) =>
+      SafetyReport(
+        id: id,
+        reporterId: d['reporterId'] as String,
+        reportedId: d['reportedId'] as String,
+        reason: d['reason'] as String? ?? '',
+        detail: d['detail'] as String? ?? '',
+        context: [...(d['context'] as List? ?? []).cast<String>()],
+        status: d['status'] as String? ?? 'OPEN',
+        createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      );
+}
+
+/// Open work only — resolved reports stay in the collection as the record
+/// that a complaint was made and handled, but they leave the desk.
+final reportQueueProvider = StreamProvider.autoDispose<List<SafetyReport>>((
+  ref,
+) {
+  ref.watch(authStateProvider);
+  if (_auth.currentUser == null) return const Stream.empty();
+  return _db
+      .collection('reports')
+      .where('status', whereIn: ['OPEN', 'ACKED'])
+      .orderBy('createdAt')
+      .snapshots()
+      .map((s) {
+        final out = <SafetyReport>[];
+        for (final d in s.docs) {
+          try {
+            out.add(SafetyReport.fromDoc(d.id, d.data()));
+          } catch (_) {
+            // One malformed report must not stall the safety queue.
+          }
+        }
+        return out;
+      });
+});
+
 abstract final class AdminRepo {
+  /// Acknowledge or resolve. Rules pin everything except these three
+  /// fields, so a reviewer can move the clock but not rewrite the report.
+  static Future<void> setReportStatus(String id, String status) =>
+      _db.doc('reports/$id').update({
+        'status': status,
+        'handledBy': myUid,
+        'handledAt': FieldValue.serverTimestamp(),
+      });
+
   /// The verdict. Rules let admins change status and nothing else.
   static Future<void> setProfileStatus(String uid, String status) =>
       _db.doc('profiles/$uid').update({'status': status});

@@ -422,7 +422,19 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(
              ['reporterId', 'reportedId', 'reason', 'detail', 'context',
               'status', 'createdAt']);
-      // Read/update/delete: nobody. Review happens via the admin console.
+
+      // Reviewers work the queue in-app. The IT Rules clock (ack 24 h /
+      // resolve 15 d) is a promise published in Settings and the privacy
+      // policy, so it needs somewhere to be kept other than the console.
+      allow read: if isAdmin();
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'handledAt', 'handledBy'])
+        && request.resource.data.status in ['ACKED', 'RESOLVED']
+        && request.resource.data.handledBy == me()
+        && request.resource.data.handledAt == request.time;
+      // Still nobody's to delete: a report is the record that a complaint
+      // was made, and erasing it would erase the SLA it started.
     }
   }
 }

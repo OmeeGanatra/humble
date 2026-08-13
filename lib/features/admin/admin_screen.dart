@@ -13,48 +13,260 @@ class AdminScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final pendingCount =
+        ref.watch(reviewQueueProvider).valueOrNull?.length ?? 0;
+    final reportCount = ref.watch(reportQueueProvider).valueOrNull?.length ?? 0;
+
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Review'),
+          bottom: TabBar(
+            labelColor: H.wine,
+            indicatorColor: H.wine,
+            tabs: [
+              Tab(
+                text: pendingCount == 0
+                    ? 'Profiles'
+                    : 'Profiles ($pendingCount)',
+              ),
+              Tab(
+                text: reportCount == 0 ? 'Reports' : 'Reports ($reportCount)',
+              ),
+            ],
+          ),
+        ),
+        body: const TabBarView(children: [_ProfileQueue(), _ReportQueue()]),
+      ),
+    );
+  }
+}
+
+class _ProfileQueue extends ConsumerWidget {
+  const _ProfileQueue();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     final queue = ref.watch(reviewQueueProvider);
     final text = Theme.of(context).textTheme;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Review')),
-      body: switch (queue) {
-        AsyncData(value: final pending) when pending.isEmpty => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(H.s5),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+    return switch (queue) {
+      AsyncData(value: final pending) when pending.isEmpty => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(H.s5),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Text('☕', style: TextStyle(fontSize: 44)),
+              const SizedBox(height: H.s3),
+              Text('Queue is clear', style: text.titleLarge),
+              const SizedBox(height: H.s2),
+              Text(
+                'Every profile has a verdict. New submissions land '
+                'here the moment they are saved.',
+                textAlign: TextAlign.center,
+                style: text.bodyMedium,
+              ),
+            ],
+          ),
+        ),
+      ),
+      AsyncData(value: final pending) => ListView.separated(
+        padding: const EdgeInsets.all(H.s4),
+        itemCount: pending.length,
+        separatorBuilder: (_, _) => const SizedBox(height: H.s3),
+        itemBuilder: (context, i) => _ReviewCard(
+          // Keyed by uid so a verdict collapsing the list doesn't
+          // hand one profile's photo state to the next.
+          key: ValueKey(pending[i].uid),
+          profile: pending[i],
+        ),
+      ),
+      AsyncError() => Center(
+        child: Text('Queue failed to load.', style: text.bodyMedium),
+      ),
+      _ => const Center(child: CircularProgressIndicator()),
+    };
+  }
+}
+
+/// The safety queue. Every open complaint, oldest first, with the clock
+/// Humble publishes in Settings and the privacy policy shown against it.
+class _ReportQueue extends ConsumerWidget {
+  const _ReportQueue();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final queue = ref.watch(reportQueueProvider);
+    final text = Theme.of(context).textTheme;
+
+    return switch (queue) {
+      AsyncData(value: final reports) when reports.isEmpty => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(H.s5),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Text('🕊️', style: TextStyle(fontSize: 44)),
+              const SizedBox(height: H.s3),
+              Text('Nothing to answer for', style: text.titleLarge),
+              const SizedBox(height: H.s2),
+              Text(
+                'No open reports. New ones arrive here immediately, with '
+                '24 hours to acknowledge and 15 days to resolve.',
+                textAlign: TextAlign.center,
+                style: text.bodyMedium,
+              ),
+            ],
+          ),
+        ),
+      ),
+      AsyncData(value: final reports) => ListView.separated(
+        padding: const EdgeInsets.all(H.s4),
+        itemCount: reports.length,
+        separatorBuilder: (_, _) => const SizedBox(height: H.s3),
+        itemBuilder: (context, i) =>
+            _ReportCard(key: ValueKey(reports[i].id), report: reports[i]),
+      ),
+      AsyncError() => Center(
+        child: Text('Reports failed to load.', style: text.bodyMedium),
+      ),
+      _ => const Center(child: CircularProgressIndicator()),
+    };
+  }
+}
+
+class _ReportCard extends ConsumerStatefulWidget {
+  const _ReportCard({super.key, required this.report});
+  final SafetyReport report;
+
+  @override
+  ConsumerState<_ReportCard> createState() => _ReportCardState();
+}
+
+class _ReportCardState extends ConsumerState<_ReportCard> {
+  bool _busy = false;
+
+  String _due(Duration d, String label) {
+    if (d.isNegative) return '$label OVERDUE';
+    if (d.inHours >= 48) return '${d.inDays}d to $label';
+    if (d.inHours >= 1) return '${d.inHours}h to $label';
+    return '${d.inMinutes}m to $label';
+  }
+
+  Future<void> _set(String status) async {
+    setState(() => _busy = true);
+    try {
+      await AdminRepo.setReportStatus(widget.report.id, status);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not update — try again.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.report;
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final clock = r.status == 'OPEN'
+        ? _due(r.ackDue, 'acknowledge')
+        : _due(r.resolveDue, 'resolve');
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(H.s4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                const Text('☕', style: TextStyle(fontSize: 44)),
-                const SizedBox(height: H.s3),
-                Text('Queue is clear', style: text.titleLarge),
-                const SizedBox(height: H.s2),
-                Text(
-                  'Every profile has a verdict. New submissions land '
-                  'here the moment they are saved.',
-                  textAlign: TextAlign.center,
-                  style: text.bodyMedium,
+                Expanded(child: Text(r.reason, style: text.titleMedium)),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: r.ackOverdue ? scheme.error : H.blush,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    clock,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: r.ackOverdue ? Colors.white : H.wineDeep,
+                    ),
+                  ),
                 ),
               ],
             ),
-          ),
+            const SizedBox(height: 2),
+            Text('reported ${r.reportedId}', style: text.bodySmall),
+            Text('by ${r.reporterId}', style: text.bodySmall),
+            if (r.detail.isNotEmpty) ...[
+              const SizedBox(height: H.s2),
+              Text(r.detail, style: text.bodyMedium),
+            ],
+            if (r.context.isNotEmpty) ...[
+              const SizedBox(height: H.s3),
+              Text('CONVERSATION', style: text.labelSmall),
+              const SizedBox(height: 4),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(H.s3),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final line in r.context)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Text(line, style: text.bodySmall),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: H.s3),
+            Row(
+              children: [
+                if (r.status == 'OPEN')
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(44),
+                      ),
+                      onPressed: _busy ? null : () => _set('ACKED'),
+                      child: const Text('Acknowledge'),
+                    ),
+                  )
+                else
+                  Expanded(child: Text('Acknowledged', style: text.bodySmall)),
+                const SizedBox(width: H.s2),
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(44),
+                    ),
+                    onPressed: _busy ? null : () => _set('RESOLVED'),
+                    child: const Text('Resolve'),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
-        AsyncData(value: final pending) => ListView.separated(
-          padding: const EdgeInsets.all(H.s4),
-          itemCount: pending.length,
-          separatorBuilder: (_, _) => const SizedBox(height: H.s3),
-          itemBuilder: (context, i) => _ReviewCard(
-            // Keyed by uid so a verdict collapsing the list doesn't
-            // hand one profile's photo state to the next.
-            key: ValueKey(pending[i].uid),
-            profile: pending[i],
-          ),
-        ),
-        AsyncError() => Center(
-          child: Text('Queue failed to load.', style: text.bodyMedium),
-        ),
-        _ => const Center(child: CircularProgressIndicator()),
-      },
+      ),
     );
   }
 }

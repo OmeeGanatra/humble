@@ -737,6 +737,47 @@ describe('limits, reports, purge', () => {
     );
   });
 
+  test('reviewers work the report queue; nobody else can see it', async () => {
+    const ref = doc(collection(db(ANNA), 'reports'));
+    await assertSucceeds(
+      setDoc(ref, {
+        reporterId: ANNA,
+        reportedId: BEN,
+        reason: 'harassment',
+        detail: '',
+        context: [],
+        status: 'OPEN',
+        createdAt: serverTimestamp(),
+      }),
+    );
+    // The reporter cannot read it back, and neither can the reported.
+    await assertFails(getDoc(ref));
+    await assertFails(getDoc(doc(db(BEN), 'reports', ref.id)));
+
+    await seedAdmin();
+    const adminRef = doc(db(ADMIN), 'reports', ref.id);
+    await assertSucceeds(getDoc(adminRef));
+    // The clock may move; the complaint itself may not be rewritten.
+    await assertFails(updateDoc(adminRef, { reason: 'nothing to see' }));
+    await assertFails(updateDoc(adminRef, { status: 'OPEN' }));
+    await assertFails(
+      updateDoc(adminRef, {
+        status: 'ACKED',
+        handledBy: ANNA,
+        handledAt: serverTimestamp(),
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(adminRef, {
+        status: 'ACKED',
+        handledBy: ADMIN,
+        handledAt: serverTimestamp(),
+      }),
+    );
+    // A report is the record that a complaint was made — never deletable.
+    await assertFails(deleteDoc(adminRef));
+  });
+
   test('purge is gated on revocation', async () => {
     await assertFails(deleteDoc(doc(db(ANNA), 'profiles', ANNA)));
     await assertSucceeds(
