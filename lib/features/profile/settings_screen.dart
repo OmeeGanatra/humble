@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../core/legal.dart';
 import '../../core/photo.dart';
+import '../../core/push.dart';
 import '../../core/theme.dart';
 import '../../data/repos.dart';
 import '../onboarding/profile_setup_screen.dart';
@@ -128,7 +129,13 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 const Divider(height: H.s5),
                 OutlinedButton(
-                  onPressed: () => FirebaseAuth.instance.signOut(),
+                  onPressed: () async {
+                    // Drop this device's token first, so whoever holds the
+                    // phone next is not notified about someone else's
+                    // matches.
+                    await PushRepo.unregister();
+                    await FirebaseAuth.instance.signOut();
+                  },
                   child: const Text('Sign out'),
                 ),
                 const SizedBox(height: H.s2),

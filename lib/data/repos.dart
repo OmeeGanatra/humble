@@ -7,6 +7,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/geo.dart';
+import '../core/push.dart';
 
 /// Bump when the consent copy changes; the version a user accepted is
 /// logged with a server timestamp (DPDP). .2 added the human-review
@@ -299,6 +300,9 @@ abstract final class ConsentRepo {
   /// vanish for the counterpart.
   static Future<void> purgeAndDelete() async {
     final uid = myUid;
+    // Push tokens first: they are device identifiers, and nothing should
+    // be able to reach this person once erasure has begun.
+    await PushRepo.deleteAll(uid).catchError((_) {});
     final matches = await _db
         .collection('matches')
         .where('users', arrayContains: uid)

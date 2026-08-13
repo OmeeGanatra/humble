@@ -12,7 +12,7 @@ fires on mutual rejection** — two left swipes.
   (phone OTP — the only sign-in method; no passwords anywhere), Firestore,
   Storage, and Cloud Functions, all deployed — see "Deployed" below.
 - **No app server.** Enforcement lives in `firestore.rules` — the client is
-  untrusted by construction. 41 emulator tests (`rules-tests/`) prove the
+  untrusted by construction. 44 emulator tests (`rules-tests/`) prove the
   hard rules; they run offline in CI (needs JDK 21+ for the emulator).
 - **Review-before-visibility, for people too.** Every profile is born
   `PENDING`; only an admin — an `admins/{uid}` doc granted in the console,
@@ -114,12 +114,35 @@ versions keep working). Moving back to SwiftPM later means re-adding the
 package reference and handling the 13.0 regeneration above — by then
 Flutter may have closed that gap.
 
+## Notifications
+
+Humble sends exactly two: **you matched**, and **you have a message**.
+Nothing promotional, nothing timed to pull people back — the spec's ban on
+rewards that escalate contact volume covers pushes too. They exist because
+the 24-hour first-move window is otherwise unfair: without them a match
+can expire before either person learns it happened.
+
+- **Message notifications carry the sender's name, never the text.** The
+  same instinct as never storing a precise location: what stays off the
+  lock screen and out of APNs cannot leak from there.
+- `onMessage` re-checks blocks in both directions before sending. Rules
+  already stop the message, but a block landing mid-flight must not still
+  ring someone's phone.
+- Tokens live in `push/{uid}/tokens/{token}`, owner-only in **both**
+  directions — nobody can read another person's devices, and nobody can
+  plant a token on someone else's account to receive their alerts. Dead
+  tokens are pruned from FCM's response; sign-out and the DPDP purge both
+  delete them.
+- **Delivery requires the APNs key** to be uploaded to Firebase (user-side
+  step 3). Everything else is deployed; without that key the functions run
+  and send nothing.
+
 ## Deployed (Blaze)
 
 Live on `humble-app-bedca` as of 2026-08-14: Firestore rules and indexes,
-Storage rules, and the `moderatePhoto` function (Storage finalize →
-Vision SafeSearch → LIVE/REJECTED, +object delete on reject) in
-asia-south1. The default bucket `humble-app-bedca.firebasestorage.app`
+Storage rules, and three functions in asia-south1 — `moderatePhoto`
+(Storage finalize → Vision SafeSearch → LIVE/REJECTED, +object delete on
+reject), `onMatch`, and `onMessage`. The default bucket `humble-app-bedca.firebasestorage.app`
 is asia-south1, matching Firestore and the trigger region — a Gen2
 storage trigger requires the function and bucket to share a location.
 Verified end to end: an uploaded object was stamped `LIVE` within ten

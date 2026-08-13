@@ -194,6 +194,18 @@ service cloud.firestore {
         && 'revokedAt' in myPrivate();
     }
 
+    // ---- push/{uid}/tokens/{token}: where to reach a person. ----------
+    // Device tokens are identifiers, so they are owner-only in every
+    // direction: nobody can read another person's devices, and nobody can
+    // plant a token on someone else's account to receive their alerts.
+    // The notification Functions read these with the Admin SDK.
+    match /push/{uid}/tokens/{token} {
+      allow read, delete: if signedIn() && me() == uid;
+      allow create, update: if signedIn() && me() == uid
+        && request.resource.data.at == request.time
+        && request.resource.data.keys().hasOnly(['at']);
+    }
+
     // ---- admins/{uid}: the review-desk roster. Console-managed only. --
     match /admins/{uid} {
       // A user may check their own membership (to show the Review desk);

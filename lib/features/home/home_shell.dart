@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/push.dart';
 import '../../core/theme.dart';
 import '../../data/repos.dart';
 import '../deck/deck_screen.dart';
@@ -16,6 +17,15 @@ class HomeShell extends ConsumerStatefulWidget {
 
 class _HomeShellState extends ConsumerState<HomeShell> {
   int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Asked here rather than at first launch: by the time someone reaches
+    // the deck they have consented and written a profile, so the prompt
+    // arrives when "tell me when we match" actually means something.
+    PushRepo.register();
+  }
 
   @override
   Widget build(BuildContext context) {

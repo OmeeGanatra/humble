@@ -637,6 +637,44 @@ describe('erasure — redacting yourself from a shared match', () => {
   });
 });
 
+describe('push tokens — owner-only in both directions', () => {
+  const token = 'fcm-token-abc123';
+
+  test('you register your own devices, and only your own', async () => {
+    await assertSucceeds(
+      setDoc(doc(db(ANNA), 'push', ANNA, 'tokens', token), {
+        at: serverTimestamp(),
+      }),
+    );
+    // Planting a token on someone else's account would redirect their
+    // match and message alerts to your device.
+    await assertFails(
+      setDoc(doc(db(BEN), 'push', ANNA, 'tokens', 'ben-device'), {
+        at: serverTimestamp(),
+      }),
+    );
+    // Tokens identify devices, so they are not readable by anyone else.
+    await assertFails(getDoc(doc(db(BEN), 'push', ANNA, 'tokens', token)));
+    await assertSucceeds(getDoc(doc(db(ANNA), 'push', ANNA, 'tokens', token)));
+  });
+
+  test('nothing but the timestamp may be stored, and owners can unregister', async () => {
+    await assertFails(
+      setDoc(doc(db(ANNA), 'push', ANNA, 'tokens', token), {
+        at: serverTimestamp(),
+        uid: BEN,
+      }),
+    );
+    await assertSucceeds(
+      setDoc(doc(db(ANNA), 'push', ANNA, 'tokens', token), {
+        at: serverTimestamp(),
+      }),
+    );
+    await assertFails(deleteDoc(doc(db(BEN), 'push', ANNA, 'tokens', token)));
+    await assertSucceeds(deleteDoc(doc(db(ANNA), 'push', ANNA, 'tokens', token)));
+  });
+});
+
 describe('photos — moderation before visibility', () => {
   test('owner creates PENDING only; LIVE is unforgeable', async () => {
     const item = doc(db(ANNA), 'photos', ANNA, 'items', 'p1');
