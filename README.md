@@ -38,26 +38,23 @@ flutter pub get
 flutter run
 ```
 
-## Building in Xcode
+## iOS dependencies — CocoaPods, deliberately
 
-Building from Flutter (`flutter run`, `flutter build ios`) always works.
-Building from **inside Xcode** can fail the first time after a
-`flutter pub get` with:
+This project pins iOS plugins to **CocoaPods**, not Swift Package Manager
+(`flutter config --no-enable-swift-package-manager`). Open
+`ios/Runner.xcworkspace`, never `ios/Runner.xcodeproj`.
 
-> The package product 'firebase-core' requires minimum platform version
-> 15.0 for the iOS platform, but this target supports 13.0
+The reason is recorded in [STACK.md](STACK.md): under SwiftPM, every
+`flutter pub get` rewrote the generated package manifest with Flutter's
+hardcoded iOS 13.0 default, which then failed all four Firebase products
+(they need iOS 15) on the next Xcode-driven build. CocoaPods takes the
+deployment target from `ios/Podfile` (`platform :ios, '15.0'`), so there
+is nothing to regenerate and nothing to repair.
 
-That is not a misconfiguration — the project targets iOS 15 everywhere.
-`flutter pub get` regenerates `ios/Flutter/ephemeral/.../Package.swift`
-with Flutter's hardcoded 13.0 default, and only `flutter build`/`flutter
-run` patch it up to the project's target. A scheme pre-action repairs it,
-but Xcode reads the package graph before pre-actions take effect, so the
-build that discovers the problem still fails and the next one succeeds.
-
-To fix it without a wasted build, run this after any `flutter pub get`:
+After changing plugin dependencies:
 
 ```bash
-sh tool/xcode_spm_platform.sh
+cd ios && pod install
 ```
 
 ## Test
