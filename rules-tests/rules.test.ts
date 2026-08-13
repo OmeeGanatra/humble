@@ -270,6 +270,15 @@ describe('profile review — nobody is visible unreviewed', () => {
     );
   });
 
+  test('you can check your own reviewer status, and only your own', async () => {
+    await seedAdmin(ANNA);
+    // The app watches this doc to show the Review desk, so the read must
+    // work for the owner — including when the doc does not exist.
+    await assertSucceeds(getDoc(doc(db(ANNA), 'admins', ANNA)));
+    await assertSucceeds(getDoc(doc(db(BEN), 'admins', BEN)));
+    await assertFails(getDoc(doc(db(BEN), 'admins', ANNA)));
+  });
+
   test('content edits re-enter review; discovery toggles do not', async () => {
     // anna is LIVE: a content edit that tries to stay LIVE is refused...
     await assertFails(updateDoc(doc(db(ANNA), 'profiles', ANNA), {

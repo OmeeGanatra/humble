@@ -753,10 +753,13 @@ abstract final class SafetyRepo {
 /// Whether the signed-in user is on the reviewer roster. Membership is an
 /// admins/{uid} doc created in the Firebase console — clients can only
 /// check their own.
-final amAdminProvider = FutureProvider<bool>((ref) async {
+/// A stream, not a one-shot read: reviewer access is granted out of band
+/// (console or tool/grant_admin.sh) while the app is already running, and
+/// a cached `false` would hide the Review desk until a full relaunch.
+final amAdminProvider = StreamProvider<bool>((ref) {
   ref.watch(authStateProvider);
-  if (_auth.currentUser == null) return false;
-  return (await _db.doc('admins/$myUid').get()).exists;
+  if (_auth.currentUser == null) return Stream.value(false);
+  return _db.doc('admins/$myUid').snapshots().map((d) => d.exists);
 });
 
 /// The review queue: every profile awaiting a verdict, oldest edit first.
