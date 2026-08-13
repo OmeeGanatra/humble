@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/legal.dart';
 import '../../core/photo.dart';
 import '../../core/theme.dart';
 import '../../data/repos.dart';
@@ -142,12 +143,22 @@ class SettingsScreen extends ConsumerWidget {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Grievance officer'),
-                  subtitle: const Text(
-                    '[GRIEVANCE OFFICER NAME] · [GRIEVANCE CONTACT]\n'
-                    'Reports acknowledged within 24 h, resolved within '
-                    '15 days (IT Rules, 2021).',
+                  // Selectable so the address can be copied without adding a
+                  // URL-launcher dependency for one line of text.
+                  subtitle: SelectableText(
+                    Legal.grievanceBlurb,
+                    style: text.bodySmall,
                   ),
                 ),
+                if (Legal.privacyPolicyUrl.isNotEmpty)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Privacy policy'),
+                    subtitle: SelectableText(
+                      Legal.privacyPolicyUrl,
+                      style: text.bodySmall,
+                    ),
+                  ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Consent'),

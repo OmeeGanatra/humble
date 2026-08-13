@@ -17,6 +17,9 @@ something to talk about.
   OTP sign-in), safety, and the admin review desk.
 - [design/](design/) — brand assets: the app icon master and the wordmark
   lockups, rendered from the app's own palette and typeface.
+- [docs/PRIVACY.md](docs/PRIVACY.md) — the privacy policy (draft; written
+  against the actual implementation). Legal contacts live in one place,
+  [lib/core/legal.dart](lib/core/legal.dart).
 
 ## Brand assets
 

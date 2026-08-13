@@ -123,8 +123,13 @@ builds were never affected.
    that person's Settings. No client can write that collection.
 3. **Blaze plan** (when photos should go live) → then
    `firebase deploy --only functions,storage` from `humble/`.
-4. **Grievance officer** — the same `[GRIEVANCE OFFICER NAME]` placeholder
-   as beep, in Settings → Legal & safety.
+4. **Grievance officer + privacy policy** — fill the constants in
+   `lib/core/legal.dart` (officer name, email, postal address, operator
+   legal name, policy URL). Until they are set, Settings honestly says the
+   officer is being appointed rather than printing a placeholder. The
+   policy itself is drafted at `docs/PRIVACY.md` and needs its
+   `{{PLACEHOLDER}}`s filled, a lawyer's review, and a public URL — App
+   Store review will not proceed without one.
 5. **Naming rights** — "Humble" and the mutual-rejection premise come from
    another performer's stand-up bit. Confirm rights or rename before any
    public listing. (Bundle id `com.skykraft.humble` and all copy carry the
