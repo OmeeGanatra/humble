@@ -163,9 +163,15 @@ who we shared it with; have inaccurate data corrected; have your data
 erased; nominate someone to exercise these rights if you die or become
 incapacitated; and complain to the Data Protection Board of India.
 
-Most of this is in the app: edit your profile to correct it, and Settings →
-Revoke consent & delete everything to erase it. For anything else, write to
-grievance@skykraft.in.
+Most of this is in the app: **Settings → Download my data** gives you a
+file containing everything we hold about you, edit your profile to correct
+it, and **Settings → Revoke consent & delete everything** erases it. For
+anything else, write to grievance@skykraft.in.
+
+Two things in that file are summarised rather than listed, because they
+are as much other people's data as yours: swipes appear as counts, not as
+a list of who you passed on, and conversations include only the messages
+you sent.
 
 ## 10. Grievance Officer
 

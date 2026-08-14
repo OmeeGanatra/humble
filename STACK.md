@@ -61,14 +61,17 @@ fires on mutual rejection** — two left swipes.
   person's), swipes, photos, counters, profile, private doc, then the Auth
   account itself.
 
-## Deviations from the spec (each forced by Spark-plan Firebase)
+## Deviations from the spec (what Spark forced, and what Blaze since closed)
 
-1. **Swipe limit is fixed-window UTC-daily, not rolling 24 h.** Rules cap a
-   per-day counter at 50 and require +1 increments, but a hacked client
-   could skip the counter write. Hard rolling enforcement needs Cloud
-   Functions (Blaze). The honest client enforces it faithfully.
+1. ~~Swipe limit is client-trusted~~ — **closed.** `enforceSwipeLimit`
+   counts the last rolling 24 h on every swipe and deletes the swipe that
+   breaches 50, because rules can compare a document to itself but cannot
+   count documents in a window. Deleting rather than flagging preserves
+   the invariant the match rule leans on: a swipe document existing means
+   that swipe counted.
 2. **Chat rate limiting is client-side** (2 s send throttle + rules length
-   caps). Server-side rate limiting needs Functions.
+   caps). Still open — the send path is the one place where a server hop
+   would be felt, so it is deliberately last.
 3. **Distance buckets are `<5 / 5–15 / 15+ km`** — the spec's `<2 / 2–5`
    split is unreachable from ~5 km cells, and that coarseness is the
    feature: the app cannot leak what it does not know.
@@ -83,9 +86,11 @@ fires on mutual rejection** — two left swipes.
    session and moves on.
 5. **Text moderation is client-side length/shape caps + report/block.**
    Full server text screening joins the Functions phase.
-6. **Match expiry is enforced at the message rule** (no messages after 24 h
-   without a first move) and surfaced in UI; there is no server job to
-   flip expired matches to CLOSED — they just become inert and removable.
+6. ~~Expired matches stay OPEN forever~~ — **closed.** `closeExpiredMatches`
+   runs hourly and closes matches past 24 h with no first move. The
+   message rule already refused to deliver into them, so no permission
+   changed; the record simply now says what is true instead of leaving
+   something in both lists that looks like it might still happen.
 
 ## Why CocoaPods and not SwiftPM
 
@@ -161,9 +166,10 @@ can expire before either person learns it happened.
 ## Deployed (Blaze)
 
 Live on `humble-app-bedca` as of 2026-08-14: Firestore rules and indexes,
-Storage rules, and three functions in asia-south1 — `moderatePhoto`
+Storage rules, and five functions in asia-south1 — `moderatePhoto`
 (Storage finalize → Vision SafeSearch → LIVE/REJECTED, +object delete on
-reject), `onMatch`, and `onMessage`. The default bucket `humble-app-bedca.firebasestorage.app`
+reject), `onMatch`, `onMessage`, `enforceSwipeLimit`, and the hourly
+`closeExpiredMatches`. The default bucket `humble-app-bedca.firebasestorage.app`
 is asia-south1, matching Firestore and the trigger region — a Gen2
 storage trigger requires the function and bucket to share a location.
 Verified end to end: an uploaded object was stamped `LIVE` within ten

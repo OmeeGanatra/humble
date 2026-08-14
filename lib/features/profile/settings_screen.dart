@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/export.dart';
 import '../../core/legal.dart';
 import '../../core/photo.dart';
 import '../../core/push.dart';
@@ -146,6 +147,29 @@ class SettingsScreen extends ConsumerWidget {
                       style: text.bodySmall,
                     ),
                   ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Download my data'),
+                  subtitle: const Text(
+                    'Everything Humble holds about you, as a file you keep. '
+                    'Swipes are counted, not listed.',
+                  ),
+                  trailing: const Icon(Icons.ios_share),
+                  onTap: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    try {
+                      await ExportRepo.shareFile();
+                    } catch (_) {
+                      messenger.showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            "Couldn't build your file — try again.",
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Consent'),

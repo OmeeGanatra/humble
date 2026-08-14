@@ -13,6 +13,7 @@
  */
 import { onObjectFinalized } from 'firebase-functions/v2/storage';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
@@ -156,5 +157,67 @@ export const onMessage = onDocumentCreated(
       { title: name, body: 'sent you a message' },
       { type: 'message', matchId: event.params.pair },
     );
+  },
+);
+
+/**
+ * A rolling 24-hour swipe limit, enforced where the client cannot reach.
+ *
+ * The rules cap a per-day counter at 50, but a tampered client can simply
+ * skip the counter write — rules can compare a document to itself, not
+ * count documents in a window. This trigger does the counting: on every
+ * swipe it looks back 24 hours and, past the cap, deletes the swipe it
+ * just saw. The person is over their limit, so the swipe never happened.
+ *
+ * Deleting rather than flagging keeps the invariant the match rule relies
+ * on: a swipe document existing means that swipe counted.
+ */
+export const enforceSwipeLimit = onDocumentCreated(
+  { document: 'swipes/{uid}/out/{target}', region: REGION },
+  async (event) => {
+    const uid = event.params.uid;
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const recent = await getFirestore()
+      .collection(`swipes/${uid}/out`)
+      .where('at', '>', since)
+      .count()
+      .get();
+
+    if (recent.data().count > 50) {
+      await event.data?.ref.delete();
+    }
+  },
+);
+
+/**
+ * Close matches that expired without a first move.
+ *
+ * The message rule already refuses to deliver into them, so this changes
+ * no permission — it exists so the record says what is true. An expired
+ * match was previously OPEN forever, sitting in both people's lists as
+ * something that might still happen.
+ *
+ * Runs hourly; the 24-hour window means an hour of lag is invisible.
+ */
+export const closeExpiredMatches = onSchedule(
+  { schedule: 'every 60 minutes', region: REGION },
+  async () => {
+    const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const stale = await getFirestore()
+      .collection('matches')
+      .where('status', '==', 'OPEN')
+      .where('createdAt', '<', cutoff)
+      .limit(400)
+      .get();
+
+    const dead = stale.docs.filter((d) => !d.data().firstMoveAt);
+    if (dead.length === 0) return;
+
+    const batch = getFirestore().batch();
+    for (const d of dead) {
+      batch.update(d.ref, { status: 'CLOSED', closedBy: 'expiry' });
+    }
+    await batch.commit();
+    console.log(`closed ${dead.length} expired matches`);
   },
 );
