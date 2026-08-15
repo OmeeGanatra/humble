@@ -687,30 +687,95 @@ describe('identity verification', () => {
     );
   });
 
-  test('submissions are owner-written, reviewer-read, never public', async () => {
-    await assertSucceeds(
-      setDoc(doc(db(ANNA), 'verifications', ANNA), check()),
-    );
-    // Selfies are the most sensitive thing here: no other user may read.
-    await assertFails(getDoc(doc(db(BEN), 'verifications', ANNA)));
-    await assertSucceeds(getDoc(doc(db(ANNA), 'verifications', ANNA)));
-    await seedAdmin();
-    await assertSucceeds(getDoc(doc(db(ADMIN), 'verifications', ANNA)));
-    // Nobody submits on someone else's behalf.
-    await assertFails(
-      setDoc(doc(db(BEN), 'verifications', ANNA), check()),
-    );
-    // The stored path must live in the submitter's own namespace.
+  test('the pose can never come from the client', async () => {
+    // Asking is all a client may do — a request carrying a pose (or a
+    // pre-cooked POSED/PENDING state) is refused outright.
     await assertFails(
       setDoc(doc(db(ANNA), 'verifications', ANNA), {
         ...check(),
-        path: `verify/${BEN}/shot1`,
+        status: 'REQUESTED',
+      }),
+    );
+    await assertFails(setDoc(doc(db(ANNA), 'verifications', ANNA), check()));
+    await assertSucceeds(
+      setDoc(doc(db(ANNA), 'verifications', ANNA), {
+        status: 'REQUESTED',
+        at: serverTimestamp(),
+      }),
+    );
+    // Nor can the owner promote their own request or invent a pose.
+    await assertFails(
+      updateDoc(doc(db(ANNA), 'verifications', ANNA), {
+        status: 'POSED',
+        pose: 'Rest your chin on your hand',
+      }),
+    );
+    // The Function assigns the pose (admin SDK, simulated here)...
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'verifications', ANNA), {
+        status: 'POSED',
+        pose: 'Hold up three fingers next to your face',
+      });
+    });
+    // ...and attaching the selfie may touch ONLY path/status/at.
+    await assertFails(
+      updateDoc(doc(db(ANNA), 'verifications', ANNA), {
+        status: 'PENDING',
+        path: `verify/${ANNA}/shot1`,
+        pose: 'Give a thumbs down (sorry)',
+        at: serverTimestamp(),
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(db(ANNA), 'verifications', ANNA), {
+        status: 'PENDING',
+        path: `verify/${ANNA}/shot1`,
+        at: serverTimestamp(),
       }),
     );
   });
 
-  test('only a reviewer records the verdict', async () => {
-    await setDoc(doc(db(ANNA), 'verifications', ANNA), check());
+  test('submissions are reviewer-read, never public; paths stay home', async () => {
+    await setDoc(doc(db(ANNA), 'verifications', ANNA), {
+      status: 'REQUESTED',
+      at: serverTimestamp(),
+    });
+    await assertFails(getDoc(doc(db(BEN), 'verifications', ANNA)));
+    await assertSucceeds(getDoc(doc(db(ANNA), 'verifications', ANNA)));
+    await seedAdmin();
+    await assertSucceeds(getDoc(doc(db(ADMIN), 'verifications', ANNA)));
+    // Nobody requests on someone else's behalf.
+    await assertFails(
+      setDoc(doc(db(BEN), 'verifications', ANNA), {
+        status: 'REQUESTED',
+        at: serverTimestamp(),
+      }),
+    );
+    // A selfie path outside the submitter's namespace is refused.
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'verifications', ANNA), {
+        status: 'POSED',
+        pose: 'Rest your chin on your hand',
+      });
+    });
+    await assertFails(
+      updateDoc(doc(db(ANNA), 'verifications', ANNA), {
+        status: 'PENDING',
+        path: `verify/${BEN}/shot1`,
+        at: serverTimestamp(),
+      }),
+    );
+  });
+
+  test('verdicts: reviewer-only, live submissions only, resets allowed', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'verifications', ANNA), {
+        status: 'PENDING',
+        pose: 'Rest your chin on your hand',
+        path: `verify/${ANNA}/shot1`,
+        at: Timestamp.now(),
+      });
+    });
     await assertFails(
       updateDoc(doc(db(ANNA), 'verifications', ANNA), { status: 'APPROVED' }),
     );
@@ -723,10 +788,26 @@ describe('identity verification', () => {
     );
     await assertSucceeds(
       updateDoc(doc(db(ADMIN), 'verifications', ANNA), {
-        status: 'APPROVED',
+        status: 'DECLINED',
         path: '',
         decidedBy: ADMIN,
         decidedAt: serverTimestamp(),
+      }),
+    );
+    // A stale second verdict cannot land — the submission is no longer
+    // PENDING...
+    await assertFails(
+      updateDoc(doc(db(ADMIN), 'verifications', ANNA), {
+        status: 'APPROVED',
+        decidedBy: ADMIN,
+        decidedAt: serverTimestamp(),
+      }),
+    );
+    // ...and the owner may ask again, which sheds pose, path and verdict.
+    await assertSucceeds(
+      setDoc(doc(db(ANNA), 'verifications', ANNA), {
+        status: 'REQUESTED',
+        at: serverTimestamp(),
       }),
     );
   });

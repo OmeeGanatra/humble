@@ -94,6 +94,16 @@ distance entirely in Settings.
 | Reports (reason, optional detail, and up to 10 recent messages for context) | To investigate safety complaints | Our reviewers only |
 | A daily swipe counter | To enforce the 50-swipe daily limit | You |
 
+### 4.6 Verification selfie (optional)
+
+If you choose to get verified, we assign you a pose — chosen on our
+servers after you ask, so it cannot be predicted — and you take one
+selfie holding it. That selfie is seen by our reviewers only, is never
+shown to any other user, is never added to your profile, and is
+**deleted the moment the reviewer decides**. We keep the outcome (a
+badge, or not), never the image, and we do not compute or store any
+biometric template from it.
+
 ## 5. Human and automated review
 
 Every profile and every photo is reviewed by a trained reviewer before it
@@ -135,8 +145,10 @@ something we are able to disclose.
 ## 8. Deleting your account — including what survives
 
 Deleting your account removes, permanently: your profile, your photos
-(files and records), your swipes, your daily counters, your date of birth
-and consent record, **the messages you sent**, and your login itself.
+(files and records), your verification record and any selfie still
+awaiting review, your notification tokens, your swipes, your daily
+counters, your date of birth and consent record, **the messages you
+sent**, and your login itself.
 
 Your name and photo are removed from your matches too: the conversation
 record survives for the other person, because it is their record of their

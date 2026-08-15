@@ -12,9 +12,14 @@
  * a match can expire before either person knows it happened.
  */
 import { onObjectFinalized } from 'firebase-functions/v2/storage';
-import { onDocumentCreated } from 'firebase-functions/v2/firestore';
+import {
+  onDocumentCreated,
+  onDocumentWritten,
+} from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 import { getStorage } from 'firebase-admin/storage';
@@ -81,16 +86,29 @@ export const moderatePhoto = onObjectFinalized(
       BLOCKING.has(String(safe.violence)) ||
       BLOCKING.has(String(safe.racy));
 
+    // The verdict is an UPDATE, never a merge-create: a merge racing the
+    // client's registration write used to mint a pathless LIVE doc the
+    // client could then never create over. The client now registers the
+    // doc before uploading; the wait covers clock skew on that ordering.
+    let registered = (await docRef.get()).exists;
+    if (!registered) {
+      await new Promise((r) => setTimeout(r, 5000));
+      registered = (await docRef.get()).exists;
+    }
+
     if (bad) {
       await getStorage().bucket(event.data.bucket).file(path).delete()
         .catch(() => undefined);
-      await docRef.set(
-        { status: 'REJECTED', verdictAt: new Date() },
-        { merge: true },
-      );
+      if (registered) {
+        await docRef.update({ status: 'REJECTED', verdictAt: new Date() });
+      }
       return;
     }
-    await docRef.set({ status: 'LIVE', verdictAt: new Date() }, { merge: true });
+    if (!registered) {
+      console.warn(`photo ${path} has no Firestore doc; leaving unmoderated`);
+      return;
+    }
+    await docRef.update({ status: 'LIVE', verdictAt: new Date() });
   },
 );
 
@@ -163,30 +181,46 @@ export const onMessage = onDocumentCreated(
 );
 
 /**
- * A rolling 24-hour swipe limit, enforced where the client cannot reach.
+ * The 50-a-day swipe limit, enforced where a tampered client cannot
+ * reach — and in the SAME window the rules and the honest client use:
+ * the UTC calendar day. An earlier version counted a rolling 24 hours,
+ * which silently deleted honest users' morning swipes after a full
+ * evening (the day counter had reset; the rolling window had not) —
+ * and a deleted LEFT swipe would have made that pair unmatchable
+ * forever. Aligned windows mean an honest client can never trip this:
+ * its own capped counter transaction refuses the 51st same-day swipe
+ * first. Only a client that skipped the counter can arrive here.
  *
- * The rules cap a per-day counter at 50, but a tampered client can simply
- * skip the counter write — rules can compare a document to itself, not
- * count documents in a window. This trigger does the counting: on every
- * swipe it looks back 24 hours and, past the cap, deletes the swipe it
- * just saw. The person is over their limit, so the swipe never happened.
- *
- * Deleting rather than flagging keeps the invariant the match rule relies
- * on: a swipe document existing means that swipe counted.
+ * The trigger runs after the write, so an over-cap swipe can race its
+ * way into a match before being deleted. Deleting the swipe alone would
+ * leave a match whose fuel no longer exists, so the raced match is
+ * retracted in the same pass.
  */
 export const enforceSwipeLimit = onDocumentCreated(
   { document: 'swipes/{uid}/out/{target}', region: REGION },
   async (event) => {
-    const uid = event.params.uid;
-    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const recent = await getFirestore()
+    const { uid, target } = event.params;
+    const now = new Date();
+    const utcDayStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+    );
+    const today = await getFirestore()
       .collection(`swipes/${uid}/out`)
-      .where('at', '>', since)
+      .where('at', '>=', utcDayStart)
       .count()
       .get();
+    if (today.data().count <= 50) return;
 
-    if (recent.data().count > 50) {
-      await event.data?.ref.delete();
+    await event.data?.ref.delete();
+
+    // If the doomed swipe already produced a match, retract that too —
+    // the invariant is that an OPEN match is backed by two live swipes.
+    const pair = [uid, target].sort().join('_');
+    const matchRef = getFirestore().doc(`matches/${pair}`);
+    const match = await matchRef.get();
+    if (match.exists && match.data()?.status === 'OPEN') {
+      await matchRef.update({ status: 'CLOSED', closedBy: 'limit' });
+      console.log(`retracted over-limit match ${pair}`);
     }
   },
 );
@@ -195,31 +229,95 @@ export const enforceSwipeLimit = onDocumentCreated(
  * Close matches that expired without a first move.
  *
  * The message rule already refuses to deliver into them, so this changes
- * no permission — it exists so the record says what is true. An expired
- * match was previously OPEN forever, sitting in both people's lists as
- * something that might still happen.
+ * no permission — it exists so the record says what is true.
  *
- * Runs hourly; the 24-hour window means an hour of lag is invisible.
+ * The scan keeps a forward-only cursor (system/expiryCursor). Once a
+ * match is older than 24 h it can never gain a firstMoveAt (the rules
+ * only accept one inside the window), so every match needs examining
+ * exactly once: dead ones are closed, conversations are passed over
+ * forever. Without the cursor, long-lived conversations would
+ * eventually fill any fixed-size query window and starve the scan.
  */
 export const closeExpiredMatches = onSchedule(
   { schedule: 'every 60 minutes', region: REGION },
   async () => {
+    const db = getFirestore();
     const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const stale = await getFirestore()
-      .collection('matches')
-      .where('status', '==', 'OPEN')
-      .where('createdAt', '<', cutoff)
-      .limit(400)
-      .get();
+    const cursorRef = db.doc('system/expiryCursor');
+    let after = (await cursorRef.get()).data()?.createdAt ?? null;
+    let closed = 0;
 
-    const dead = stale.docs.filter((d) => !d.data().firstMoveAt);
-    if (dead.length === 0) return;
+    for (let page = 0; page < 20; page++) {
+      let q = db
+        .collection('matches')
+        .where('status', '==', 'OPEN')
+        .where('createdAt', '<', cutoff)
+        .orderBy('createdAt')
+        .limit(400);
+      if (after) q = q.startAfter(after);
+      const snap = await q.get();
+      if (snap.empty) break;
 
-    const batch = getFirestore().batch();
-    for (const d of dead) {
-      batch.update(d.ref, { status: 'CLOSED', closedBy: 'expiry' });
+      const dead = snap.docs.filter((d) => !d.data().firstMoveAt);
+      if (dead.length > 0) {
+        const batch = db.batch();
+        for (const d of dead) {
+          batch.update(d.ref, { status: 'CLOSED', closedBy: 'expiry' });
+        }
+        await batch.commit();
+        closed += dead.length;
+      }
+      after = snap.docs[snap.docs.length - 1].data().createdAt;
+      if (snap.size < 400) break;
     }
-    await batch.commit();
-    console.log(`closed ${dead.length} expired matches`);
+
+    if (after) await cursorRef.set({ createdAt: after });
+    if (closed > 0) console.log(`closed ${closed} expired matches`);
   },
 );
+
+/**
+ * Assign the verification pose, server-side.
+ *
+ * The pose is the entire mechanism — a photo lifted from someone else's
+ * account can show a face, but not that face holding the gesture that
+ * was assigned AFTER the request. So the client may only ever ask
+ * (status REQUESTED); the pose is chosen here, where a tampered client
+ * cannot reach, and the rules refuse any client write that touches it.
+ */
+const POSES = [
+  'Hold up three fingers next to your face',
+  'Rest your chin on your hand',
+  'Touch your left ear with your right hand',
+  'Give a thumbs down (sorry)',
+  'Hold up a peace sign below your chin',
+  'Place your palm flat on your forehead',
+];
+
+export const assignVerificationPose = onDocumentWritten(
+  { document: 'verifications/{uid}', region: REGION },
+  async (event) => {
+    const afterDoc = event.data?.after;
+    if (!afterDoc?.exists) return;
+    if (afterDoc.data()?.status !== 'REQUESTED') return;
+    const pose = POSES[Math.floor(Math.random() * POSES.length)];
+    await afterDoc.ref.update({ pose, status: 'POSED' });
+  },
+);
+
+/**
+ * Delete the caller's Auth account.
+ *
+ * The client-side delete() demands a recent sign-in, and the purge flow
+ * cannot satisfy that: by the time it fails, the person's data is gone
+ * and the screens that could re-authenticate them are unreachable. The
+ * Admin SDK has no recency requirement, and knowing who is asking is
+ * exactly what the callable's verified ID token provides.
+ */
+export const deleteAccount = onCall({ region: REGION }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) {
+    throw new HttpsError('unauthenticated', 'Sign in first.');
+  }
+  await getAuth().deleteUser(uid);
+});

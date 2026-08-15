@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -371,7 +372,14 @@ abstract final class ConsentRepo {
     }
     await _db.doc('profiles/$uid').delete().catchError((_) {});
     await _db.doc('private/$uid').delete();
-    await _auth.currentUser!.delete();
+    // Server-side account deletion: the client-side delete() demands a
+    // recent sign-in, which this flow cannot guarantee — and by the time
+    // it failed, the data above was already gone and the person was
+    // stranded half-deleted. The callable verifies the ID token instead.
+    await FirebaseFunctions.instanceFor(
+      region: 'asia-south1',
+    ).httpsCallable('deleteAccount').call<void>();
+    await _auth.signOut();
   }
 }
 
@@ -420,13 +428,21 @@ abstract final class PhotoRepo {
   static Future<void> upload(File file, int order) async {
     final id = _db.collection('x').doc().id;
     final path = 'photos/$myUid/$id';
-    await FirebaseStorage.instance.ref(path).putFile(file);
+    // Doc first, bytes second: the moderation trigger fires on the bytes
+    // and must find the doc to write its verdict into — the old order
+    // could mint a pathless verdict doc the client then couldn't create.
     await _db.doc('photos/$myUid/items/$id').set({
       'path': path,
       'status': 'PENDING',
       'order': order,
       'at': FieldValue.serverTimestamp(),
     });
+    try {
+      await FirebaseStorage.instance.ref(path).putFile(file);
+    } catch (_) {
+      await _db.doc('photos/$myUid/items/$id').delete().catchError((_) {});
+      rethrow;
+    }
   }
 
   static Future<void> remove(PhotoItem item) async {
@@ -843,26 +859,22 @@ class Verification {
 }
 
 abstract final class VerifyRepo {
-  /// Assigned at submit time, never chosen by the person being verified —
-  /// that is the whole mechanism. A photo lifted from someone else's
-  /// account cannot be holding the pose we happened to ask for.
-  static const poses = [
-    'Hold up three fingers next to your face',
-    'Rest your chin on your hand',
-    'Touch your left ear with your right hand',
-    'Give a thumbs down (sorry)',
-    'Hold up a peace sign below your chin',
-    'Place your palm flat on your forehead',
-  ];
+  /// Ask to be verified. The pose is assigned SERVER-side (a Cloud
+  /// Function moves REQUESTED → POSED) precisely so nobody can pick a
+  /// pose to fit a photo they stole. A plain set() is also the re-request
+  /// after a decline: it sheds the old pose, path and verdict, and the
+  /// rules allow exactly that transition.
+  static Future<void> request() => _db.doc('verifications/$myUid').set({
+    'status': 'REQUESTED',
+    'at': FieldValue.serverTimestamp(),
+  });
 
-  static String assignPose() => poses[math.Random().nextInt(poses.length)];
-
-  static Future<void> submit(File file, String pose) async {
+  /// Attach the selfie to whatever pose was assigned.
+  static Future<void> submit(File file) async {
     final id = DateTime.now().millisecondsSinceEpoch.toRadixString(36);
     final path = 'verify/$myUid/$id';
     await FirebaseStorage.instance.ref(path).putFile(file);
-    await _db.doc('verifications/$myUid').set({
-      'pose': pose,
+    await _db.doc('verifications/$myUid').update({
       'path': path,
       'status': 'PENDING',
       'at': FieldValue.serverTimestamp(),
@@ -998,9 +1010,13 @@ abstract final class AdminRepo {
       'decidedBy': myUid,
       'decidedAt': FieldValue.serverTimestamp(),
     });
-    if (approved) {
-      await _db.doc('profiles/${v.uid}').update({'verified': true});
-    }
+    // Both directions: approval grants the badge, decline revokes any
+    // badge already held — the reviewer just judged that these photos and
+    // this face do not match.
+    await _db
+        .doc('profiles/${v.uid}')
+        .update({'verified': approved})
+        .catchError((_) {});
   }
 
   /// Every photo of a user, all statuses — reviewers see the originals.

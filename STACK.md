@@ -12,7 +12,7 @@ fires on mutual rejection** — two left swipes.
   (phone OTP — the only sign-in method; no passwords anywhere), Firestore,
   Storage, and Cloud Functions, all deployed — see "Deployed" below.
 - **No app server.** Enforcement lives in `firestore.rules` — the client is
-  untrusted by construction. 48 emulator tests (`rules-tests/`) prove the
+  untrusted by construction. 49 emulator tests (`rules-tests/`) prove the
   hard rules; they run offline in CI (needs JDK 21+ for the emulator).
 - **Review-before-visibility, for people too.** Every profile is born
   `PENDING`; only an admin — an `admins/{uid}` doc granted in the console,
@@ -64,11 +64,15 @@ fires on mutual rejection** — two left swipes.
 ## Deviations from the spec (what Spark forced, and what Blaze since closed)
 
 1. ~~Swipe limit is client-trusted~~ — **closed.** `enforceSwipeLimit`
-   counts the last rolling 24 h on every swipe and deletes the swipe that
-   breaches 50, because rules can compare a document to itself but cannot
-   count documents in a window. Deleting rather than flagging preserves
-   the invariant the match rule leans on: a swipe document existing means
-   that swipe counted.
+   counts the swiper's UTC calendar day — the SAME window the rules and
+   client use; an earlier rolling-24h version silently deleted honest
+   users' morning swipes after a full evening — and deletes any swipe
+   past 50. An honest client can never trip it (its own capped counter
+   refuses first); only counter-skipping clients arrive here. Because the
+   trigger runs post-write, an over-cap swipe can race into a match, so
+   the function retracts that match (closedBy: 'limit') in the same pass,
+   preserving the invariant that an OPEN match is backed by two live
+   swipes.
 2. **Chat rate limiting is client-side** (2 s send throttle + rules length
    caps). Still open — the send path is the one place where a server hop
    would be felt, so it is deliberately last.
@@ -87,10 +91,12 @@ fires on mutual rejection** — two left swipes.
 5. **Text moderation is client-side length/shape caps + report/block.**
    Full server text screening joins the Functions phase.
 6. ~~Expired matches stay OPEN forever~~ — **closed.** `closeExpiredMatches`
-   runs hourly and closes matches past 24 h with no first move. The
-   message rule already refused to deliver into them, so no permission
-   changed; the record simply now says what is true instead of leaving
-   something in both lists that looks like it might still happen.
+   runs hourly and closes matches past 24 h with no first move, scanning
+   forward from a persisted cursor (`system/expiryCursor`). The cursor
+   matters: a match older than 24 h can never gain a firstMoveAt (rules
+   only accept one inside the window), so each match needs examining
+   exactly once — and without the cursor, long-lived conversations would
+   eventually fill any fixed query window and starve the scan.
 
 ## Why CocoaPods and not SwiftPM
 
@@ -121,10 +127,14 @@ Flutter may have closed that gap.
 
 ## Identity verification
 
-A posed selfie, judged by a person. The pose is assigned at submit time
-from a fixed list and cannot be chosen by the submitter — that is the
-whole mechanism: a photo lifted from someone else's account can show a
-face, but not that face holding the gesture we happened to ask for.
+A posed selfie, judged by a person. The flow is a strict state machine —
+REQUESTED → POSED → PENDING → verdict — because the pose is the whole
+mechanism and must be unforgeable: the client may only ASK, the
+`assignVerificationPose` Function chooses the pose server-side, and the
+rules refuse any client write that touches it. (The first version let
+the client send its own pose, which would have let a catfish pick one to
+fit a stolen photo; the release review caught it.) A decline also
+revokes any badge already held.
 
 Deliberately **not** automated. Cloud Vision does face *detection*, not
 face *matching*, so automated comparison would need a different service —
@@ -165,11 +175,13 @@ can expire before either person learns it happened.
 
 ## Deployed (Blaze)
 
-Live on `humble-app-bedca` as of 2026-08-14: Firestore rules and indexes,
-Storage rules, and five functions in asia-south1 — `moderatePhoto`
-(Storage finalize → Vision SafeSearch → LIVE/REJECTED, +object delete on
-reject), `onMatch`, `onMessage`, `enforceSwipeLimit`, and the hourly
-`closeExpiredMatches`. The default bucket `humble-app-bedca.firebasestorage.app`
+Live on `humble-app-bedca`: Firestore rules and indexes, Storage rules,
+and seven functions in asia-south1 — `moderatePhoto` (Storage finalize →
+Vision SafeSearch → verdict, written as an update so a verdict can never
+mint a pathless doc), `onMatch`, `onMessage`, `enforceSwipeLimit`,
+hourly `closeExpiredMatches`, `assignVerificationPose`, and the
+`deleteAccount` callable (Admin-SDK deletion has no recent-login
+requirement, so the purge cannot strand people half-deleted). The default bucket `humble-app-bedca.firebasestorage.app`
 is asia-south1, matching Firestore and the trigger region — a Gen2
 storage trigger requires the function and bucket to share a location.
 Verified end to end: an uploaded object was stamped `LIVE` within ten

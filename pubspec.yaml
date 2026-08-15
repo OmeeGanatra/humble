@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.0+9
+version: 1.0.0+10
 
 environment:
   sdk: ^3.12.2
@@ -43,6 +43,9 @@ dependencies:
   go_router: ^17.5.0
   geolocator: ^14.0.3
   image_picker: ^1.2.3
+  # Account deletion goes through a callable: the Admin SDK has no
+  # recent-login requirement, so purge cannot strand people half-deleted.
+  cloud_functions: ^6.0.4
   # DPDP access requests: writes the export to a temp file and hands it to
   # the system share sheet, so the data leaves via the person's own choice.
   path_provider: ^2.1.5

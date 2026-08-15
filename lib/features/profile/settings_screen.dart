@@ -96,6 +96,8 @@ class SettingsScreen extends ConsumerWidget {
                   )) {
                     (true, _) => 'Verified — your card carries the badge.',
                     (_, 'PENDING') => 'Selfie submitted, awaiting review.',
+                    (_, 'REQUESTED' || 'POSED') =>
+                      'Your pose is ready — finish your verification.',
                     (_, 'DECLINED') =>
                       "That selfie didn't match your photos. Try again.",
                     _ =>

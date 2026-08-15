@@ -212,35 +212,50 @@ service cloud.firestore {
     }
 
     // ---- verifications/{uid}: posed-selfie identity checks. -----------
-    // A reviewer compares a selfie holding a randomly assigned pose
-    // against the person's LIVE gallery. The pose is assigned at submit
-    // time and stored here so the reviewer knows what was asked — a
-    // random pose is what a scraped photo cannot satisfy.
+    // A strict state machine: REQUESTED → POSED → PENDING → verdict.
+    // The pose is the entire mechanism, so the client can never write
+    // it: they may only ASK (REQUESTED), a Cloud Function assigns the
+    // pose (POSED, admin SDK), and the selfie is attached to whatever
+    // was assigned. A submitter who could choose their own pose could
+    // pick one to fit a stolen photo.
     //
     // The selfie is visible to reviewers only, never to other users, and
     // is deleted once a verdict lands: Humble keeps the answer, not the
     // face. No biometric template is computed or stored.
     match /verifications/{uid} {
       allow read: if signedIn() && (me() == uid || isAdmin());
+      // Ask to be verified. No pose, no photo.
       allow create: if signedIn() && me() == uid
         && amEligible()
+        && request.resource.data.status == 'REQUESTED'
+        && request.resource.data.at == request.time
+        && request.resource.data.keys().hasOnly(['status', 'at']);
+      // Attach the selfie to the server-assigned pose. Only path, status
+      // and the timestamp may move; the pose is untouchable.
+      allow update: if signedIn() && me() == uid
+        && amEligible()
+        && resource.data.status == 'POSED'
         && request.resource.data.status == 'PENDING'
-        && request.resource.data.pose is string
         && request.resource.data.path is string
         && request.resource.data.path.matches('verify/' + uid + '/[A-Za-z0-9]+')
         && request.resource.data.at == request.time
-        && request.resource.data.keys().hasOnly(['pose', 'path', 'status', 'at']);
-      // Resubmit after a decline: same shape, back to PENDING.
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'path', 'at'])
+        ;
+      // Ask again after a decline: a full reset back to REQUESTED, which
+      // sheds the old pose, path and verdict in the same write — so the
+      // Function assigns a FRESH pose the submitter could not predict.
       allow update: if signedIn() && me() == uid
         && amEligible()
-        && resource.data.status != 'PENDING'
-        && request.resource.data.status == 'PENDING'
-        && request.resource.data.path.matches('verify/' + uid + '/[A-Za-z0-9]+')
-        && request.resource.data.keys().hasOnly(['pose', 'path', 'status', 'at']);
-      // The reviewer's verdict. `path` is cleared in the same write once
-      // the selfie object is gone, so the record cannot point at bytes
-      // that no longer exist.
+        && resource.data.status == 'DECLINED'
+        && request.resource.data.status == 'REQUESTED'
+        && request.resource.data.at == request.time
+        && request.resource.data.keys().hasOnly(['status', 'at']);
+      // The reviewer's verdict — only ever on a live submission, so a
+      // stale decision cannot land on a freshly-reset request. `path` is
+      // cleared in the same write once the selfie object is gone.
       allow update: if isAdmin()
+        && resource.data.status == 'PENDING'
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['status', 'path', 'decidedAt', 'decidedBy'])
         && request.resource.data.status in ['APPROVED', 'DECLINED']

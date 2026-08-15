@@ -20,12 +20,23 @@ Future<void> main() async {
   runApp(const ProviderScope(child: HumbleApp()));
 }
 
+// One GoRouter for the app's whole life. The redirect READS auth and gate
+// state and a refreshListenable re-evaluates it when they change — the
+// provider must never WATCH them, because rebuilding the provider would
+// mint a fresh router and throw away the navigation stack, which is
+// exactly how a cold-start notification tap used to lose its chat the
+// moment the gate resolved.
 final routerProvider = Provider<GoRouter>((ref) {
-  final auth = ref.watch(authStateProvider);
-  final gate = ref.watch(gateProvider);
-  return GoRouter(
+  final refresh = ValueNotifier(0);
+  ref.onDispose(refresh.dispose);
+  ref.listen(authStateProvider, (_, _) => refresh.value++);
+  ref.listen(gateProvider, (_, _) => refresh.value++);
+  final router = GoRouter(
     initialLocation: '/',
+    refreshListenable: refresh,
     redirect: (context, state) {
+      final auth = ref.read(authStateProvider);
+      final gate = ref.read(gateProvider);
       if (auth.isLoading || gate.isLoading) return null;
       final signedIn = auth.valueOrNull != null;
       final g = gate.valueOrNull ?? (consented: false, hasProfile: false);
@@ -48,6 +59,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/admin', builder: (_, _) => const AdminScreen()),
     ],
   );
+  ref.onDispose(router.dispose);
+  return router;
 });
 
 class HumbleApp extends ConsumerStatefulWidget {
