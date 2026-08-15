@@ -311,6 +311,20 @@ abstract final class ConsentRepo {
     // Push tokens first: they are device identifiers, and nothing should
     // be able to reach this person once erasure has begun.
     await PushRepo.deleteAll(uid).catchError((_) {});
+    // The verification record — and, if a submission is still awaiting a
+    // verdict, the selfie itself. The policy calls that image the most
+    // sensitive thing we hold; it must not be the one thing purge misses.
+    final verifySnap = await _db.doc('verifications/$uid').get();
+    final selfiePath = verifySnap.data()?['path'] as String?;
+    if (selfiePath != null && selfiePath.isNotEmpty) {
+      await FirebaseStorage.instance
+          .ref(selfiePath)
+          .delete()
+          .catchError((_) {});
+    }
+    if (verifySnap.exists) {
+      await _db.doc('verifications/$uid').delete().catchError((_) {});
+    }
     final matches = await _db
         .collection('matches')
         .where('users', arrayContains: uid)

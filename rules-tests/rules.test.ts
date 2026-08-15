@@ -548,20 +548,34 @@ describe('chat', () => {
     );
   });
 
-  test('closed chats stay sealed; revocation opens them only for purge', async () => {
+  test('closed chats: own messages stay yours, theirs stay sealed', async () => {
     await seedOpenMatch();
-    let msgId = '';
+    let mineId = '';
+    let theirsId = '';
     await env.withSecurityRulesDisabled(async (ctx) => {
-      const ref = doc(collection(ctx.firestore(), 'matches', PAIR, 'messages'));
-      msgId = ref.id;
-      await setDoc(ref, { senderId: ANNA, text: 'hi', at: Timestamp.now() });
+      const mineRef = doc(collection(ctx.firestore(), 'matches', PAIR, 'messages'));
+      mineId = mineRef.id;
+      await setDoc(mineRef, { senderId: ANNA, text: 'hi', at: Timestamp.now() });
+      const theirsRef = doc(collection(ctx.firestore(), 'matches', PAIR, 'messages'));
+      theirsId = theirsRef.id;
+      await setDoc(theirsRef, { senderId: BEN, text: 'hello', at: Timestamp.now() });
       await updateDoc(doc(ctx.firestore(), 'matches', PAIR), {
         status: 'CLOSED',
         closedBy: BEN,
       });
     });
-    const mine = doc(db(ANNA), 'matches', PAIR, 'messages', msgId);
-    await assertFails(getDoc(mine));
+    const mine = doc(db(ANNA), 'matches', PAIR, 'messages', mineId);
+    const theirs = doc(db(ANNA), 'matches', PAIR, 'messages', theirsId);
+    // Your own sent messages remain readable after close — the DPDP
+    // export depends on the senderId == me() query being provable...
+    await assertSucceeds(getDoc(mine));
+    await assertSucceeds(getDocs(query(
+      collection(db(ANNA), 'matches', PAIR, 'messages'),
+      where('senderId', '==', ANNA),
+    )));
+    // ...but the other person's messages seal when the match closes, and
+    // nothing is deletable before revocation.
+    await assertFails(getDoc(theirs));
     await assertFails(deleteDoc(mine));
     await updateDoc(doc(db(ANNA), 'private', ANNA), {
       revokedAt: serverTimestamp(),

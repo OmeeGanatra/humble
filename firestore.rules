@@ -427,12 +427,18 @@ service cloud.firestore {
         function matchDoc() {
           return get(/databases/$(database)/documents/matches/$(pair)).data;
         }
-        // Members read while OPEN. A member who has revoked consent may
-        // also read CLOSED chats — solely so the purge path can enumerate
-        // their own messages to delete them; the window lasts only until
-        // their private doc (and account) disappear moments later.
+        // Members read while OPEN. Two narrow extensions past that:
+        //  - your own SENT messages stay readable to you in any state —
+        //    they are your data, and the DPDP export depends on it (a
+        //    senderId == me() query is provable under this branch);
+        //  - a member who has revoked consent may read CLOSED chats, so
+        //    the purge can enumerate what to delete.
+        // Reading the OTHER person's messages still ends when the match
+        // closes.
         allow read: if signedIn() && me() in matchDoc().users
-          && (matchDoc().status == 'OPEN' || 'revokedAt' in myPrivate());
+          && (matchDoc().status == 'OPEN'
+              || resource.data.senderId == me()
+              || 'revokedAt' in myPrivate());
         allow create: if signedIn()
           && me() in matchDoc().users
           && matchDoc().status == 'OPEN'
