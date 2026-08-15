@@ -44,8 +44,10 @@ async function notify(
     tokens,
     notification,
     data,
+    // No badge count: nothing in the app clears one, and a badge that
+    // never clears is worse than no badge at all.
     apns: {
-      payload: { aps: { sound: 'default', badge: 1 } },
+      payload: { aps: { sound: 'default' } },
     },
   });
 

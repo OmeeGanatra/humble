@@ -549,6 +549,9 @@ final deckProvider = FutureProvider.autoDispose<List<DeckCard>>((ref) async {
 
 const swipeDailyLimit = 50;
 
+/// Today's honest-client counter (UTC day). The hard cap is enforced
+/// server-side on a rolling window; this exists so the deck can warn
+/// before the wall instead of at it.
 final swipesTodayProvider = FutureProvider.autoDispose<int>((ref) async {
   final day = DateTime.now().toUtc().toIso8601String().substring(0, 10);
   final snap = await _db.doc('limits/$myUid/days/$day').get();

@@ -1,4 +1,5 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -49,11 +50,52 @@ final routerProvider = Provider<GoRouter>((ref) {
   );
 });
 
-class HumbleApp extends ConsumerWidget {
+class HumbleApp extends ConsumerStatefulWidget {
   const HumbleApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HumbleApp> createState() => _HumbleAppState();
+}
+
+class _HumbleAppState extends ConsumerState<HumbleApp> {
+  @override
+  void initState() {
+    super.initState();
+    _wireNotificationTaps();
+  }
+
+  /// A notification is a promise about a destination. Both kinds Humble
+  /// sends carry a matchId, so both land in that chat — whether the tap
+  /// launched the app cold (getInitialMessage) or woke it from the
+  /// background (onMessageOpenedApp). While the app is open, iOS is told
+  /// to present the banner too; a message arriving mid-session would
+  /// otherwise vanish silently.
+  Future<void> _wireNotificationTaps() async {
+    try {
+      final messaging = FirebaseMessaging.instance;
+      await messaging.setForegroundNotificationPresentationOptions(
+        alert: true,
+        sound: true,
+      );
+      final initial = await messaging.getInitialMessage();
+      if (initial != null) _openFrom(initial);
+      FirebaseMessaging.onMessageOpenedApp.listen(_openFrom);
+    } catch (_) {
+      // Push being unavailable must never delay the app itself.
+    }
+  }
+
+  void _openFrom(RemoteMessage message) {
+    final matchId = message.data['matchId'];
+    if (matchId is String && matchId.isNotEmpty) {
+      // push, not go: the router's redirect still guards the gates, and
+      // backing out of the chat lands on the deck as usual.
+      ref.read(routerProvider).push('/chat/$matchId');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return MaterialApp.router(
       title: 'Humble',
       debugShowCheckedModeBanner: false,

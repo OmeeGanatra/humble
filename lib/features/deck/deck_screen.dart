@@ -63,8 +63,10 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
         HapticFeedback.heavyImpact();
         await _celebrate(match);
         ref.invalidate(deckProvider);
+        ref.invalidate(swipesTodayProvider);
       case SwipeDone():
         ref.invalidate(deckProvider);
+        ref.invalidate(swipesTodayProvider);
     }
   }
 
@@ -177,10 +179,25 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
     final mine = mineAsync.valueOrNull;
     final text = Theme.of(context).textTheme;
 
+    // Quietly count down the last stretch of the daily limit, so the wall
+    // announces itself before anyone hits it.
+    final swipesToday = ref.watch(swipesTodayProvider).valueOrNull ?? 0;
+    final remaining = swipeDailyLimit - swipesToday;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Humble'),
         actions: [
+          if (remaining <= 10 && remaining > 0)
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.only(right: H.s2),
+                child: Text(
+                  '$remaining left today',
+                  style: text.bodySmall?.copyWith(color: H.accent),
+                ),
+              ),
+            ),
           IconButton(
             tooltip: 'Refresh deck',
             icon: const Icon(Icons.refresh),
