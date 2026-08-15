@@ -1002,7 +1002,15 @@ abstract final class AdminRepo {
     required bool approved,
   }) async {
     if (v.path.isNotEmpty) {
-      await FirebaseStorage.instance.ref(v.path).delete().catchError((_) {});
+      // The verdict clears `path`, so the bytes MUST actually be gone
+      // first — swallowing a failed delete here would orphan the selfie
+      // while the record claims it was destroyed. Only "already gone"
+      // is tolerable; any other failure aborts so the reviewer retries.
+      try {
+        await FirebaseStorage.instance.ref(v.path).delete();
+      } on FirebaseException catch (e) {
+        if (e.code != 'object-not-found') rethrow;
+      }
     }
     await _db.doc('verifications/${v.uid}').update({
       'status': approved ? 'APPROVED' : 'DECLINED',
