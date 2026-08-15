@@ -12,16 +12,29 @@ fires on mutual rejection** — two left swipes.
   (phone OTP — the only sign-in method; no passwords anywhere), Firestore,
   Storage, and Cloud Functions, all deployed — see "Deployed" below.
 - **No app server.** Enforcement lives in `firestore.rules` — the client is
-  untrusted by construction. 49 emulator tests (`rules-tests/`) prove the
+  untrusted by construction. 50 emulator tests (`rules-tests/`) prove the
   hard rules; they run offline in CI (needs JDK 21+ for the emulator).
 - **Review-before-visibility, for people too.** Every profile is born
-  `PENDING`; only an admin — an `admins/{uid}` doc granted in the console,
-  with no client write path — can flip it `LIVE` or `REJECTED`. Reads by
-  others, swipes in either direction, and match creation all demand LIVE
-  on both sides. Content edits re-enter review; discovery toggles
-  (snooze, radius, distance visibility, primary photo) don't. The in-app
-  Review desk (Settings → Review profiles, admins only) covers photos as
-  well, so moderation works on Spark before the Vision function deploys.
+  `PENDING`; only an admin — an `admins/{uid}` doc granted from the
+  console or `tool/grant_admin.sh`, with no client write path — can flip
+  it `LIVE` or `REJECTED`. Reads by others, swipes in either direction,
+  and match creation all demand LIVE on both sides. Content edits
+  re-enter review; discovery toggles (snooze, radius, distance
+  visibility, primary photo) don't.
+- **Admin is staff, not a dating user.** `private/{uid}` and
+  `profiles/{uid}` refuse `create` for any admin uid (`!isAdmin()` on
+  both rules), so an admin account structurally can never consent to
+  dating processing or hold a profile — not a UI convention, a write the
+  database itself refuses. With no private doc, `amEligible()` is false
+  forever, which locks the account out of every deck/swipe/match rule
+  downstream for free. The router mirrors this: sign in as admin and the
+  redirect sends you straight to `/admin`, skipping consent, profile
+  setup, and the deck entirely, and pulls you back to `/admin` from any
+  other route including `/chat/:id` — the app has exactly one screen for
+  staff. The Review desk (Profiles / Reports / Identity tabs) covers
+  photos too, so moderation works on Spark before the Vision function
+  deploys, and carries its own sign-out since Settings — part of the
+  dating flow — is unreachable from an admin account.
 - **Match evaluation** — spec says "server-side and idempotent." Here the
   *rules* are the server: a match document can only be created when both
   swipe docs exist and both say LEFT (validated by system `get()`s, which

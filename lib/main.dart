@@ -20,28 +20,41 @@ Future<void> main() async {
   runApp(const ProviderScope(child: HumbleApp()));
 }
 
-// One GoRouter for the app's whole life. The redirect READS auth and gate
-// state and a refreshListenable re-evaluates it when they change — the
-// provider must never WATCH them, because rebuilding the provider would
-// mint a fresh router and throw away the navigation stack, which is
-// exactly how a cold-start notification tap used to lose its chat the
-// moment the gate resolved.
+// One GoRouter for the app's whole life. The redirect READS auth, admin
+// and gate state and a refreshListenable re-evaluates it when they
+// change — the provider must never WATCH them, because rebuilding the
+// provider would mint a fresh router and throw away the navigation
+// stack, which is exactly how a cold-start notification tap used to
+// lose its chat the moment the gate resolved.
 final routerProvider = Provider<GoRouter>((ref) {
   final refresh = ValueNotifier(0);
   ref.onDispose(refresh.dispose);
   ref.listen(authStateProvider, (_, _) => refresh.value++);
+  ref.listen(amAdminProvider, (_, _) => refresh.value++);
   ref.listen(gateProvider, (_, _) => refresh.value++);
   final router = GoRouter(
     initialLocation: '/',
     refreshListenable: refresh,
     redirect: (context, state) {
       final auth = ref.read(authStateProvider);
-      final gate = ref.read(gateProvider);
-      if (auth.isLoading || gate.isLoading) return null;
+      final admin = ref.read(amAdminProvider);
+      if (auth.isLoading || admin.isLoading) return null;
       final signedIn = auth.valueOrNull != null;
-      final g = gate.valueOrNull ?? (consented: false, hasProfile: false);
       final at = state.matchedLocation;
       if (!signedIn) return at == '/auth' ? null : '/auth';
+
+      // Staff branch off here, before any dating-flow gate is even
+      // consulted: an admin account is not a dating user, has no
+      // consent and no profile, and must never see the deck, matches,
+      // a chat, or onboarding. It has exactly one screen.
+      if (admin.valueOrNull ?? false) {
+        return at == '/admin' ? null : '/admin';
+      }
+      if (at == '/admin') return '/';
+
+      final gate = ref.read(gateProvider);
+      if (gate.isLoading) return null;
+      final g = gate.valueOrNull ?? (consented: false, hasProfile: false);
       if (!g.consented) return at == '/consent' ? null : '/consent';
       if (!g.hasProfile) return at == '/setup' ? null : '/setup';
       if (at == '/auth' || at == '/consent' || at == '/setup') return '/';

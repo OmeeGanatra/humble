@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/export.dart';
@@ -115,19 +114,6 @@ class SettingsScreen extends ConsumerWidget {
                           ),
                         ),
                 ),
-                if (ref.watch(amAdminProvider).valueOrNull ?? false) ...[
-                  const Divider(height: H.s5),
-                  Text('REVIEW DESK', style: text.labelSmall),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Review profiles'),
-                    subtitle: const Text(
-                      'Approve or decline pending profiles and photos.',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => context.push('/admin'),
-                  ),
-                ],
                 const Divider(height: H.s5),
                 Text('LEGAL & SAFETY', style: text.labelSmall),
                 ListTile(

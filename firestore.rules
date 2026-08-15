@@ -79,7 +79,13 @@ service cloud.firestore {
     // ---- private/{uid}: DOB + consent log. Owner only, ever. -----------
     match /private/{uid} {
       allow read: if signedIn() && me() == uid;
+      // An admin account is staff, not a dating user: it never consents
+      // to dating processing and never becomes amEligible(), which is
+      // what keeps it out of every deck, swipe and match rule downstream
+      // without a single "and not admin" scattered through the rest of
+      // this file.
       allow create: if signedIn() && me() == uid
+        && !isAdmin()
         && bornAdult(request.resource.data.birthDate)
         && textOk(request.resource.data.consentVersion, 40)
         && request.resource.data.consentAt == request.time
@@ -172,8 +178,14 @@ service cloud.firestore {
         && (me() == uid || isAdmin()
             || (amEligible() && resource.data.status == 'LIVE'));
 
-      // Born PENDING, always. Review is not optional.
+      // Born PENDING, always. Review is not optional. An admin can never
+      // create one at all: staff manage the app, they are not a dating
+      // profile waiting to be approved, and this is what makes that
+      // structural rather than a UI convention — even a client that
+      // ignored the app entirely and wrote to Firestore directly could
+      // not put an admin uid in front of anyone's deck.
       allow create: if signedIn() && me() == uid
+        && !isAdmin()
         && amEligible()
         && shapeOk(request.resource.data)
         && request.resource.data.status == 'PENDING'

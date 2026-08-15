@@ -1,13 +1,19 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/photo.dart';
+import '../../core/push.dart';
 import '../../core/theme.dart';
 import '../../data/repos.dart';
 
-/// The review desk: every profile (and photo) passes a human here before
-/// any other user can see it. Reachable only by uids with an admins/{uid}
-/// doc — granted in the Firebase console, never from a client.
+/// The whole app, for an admin account: this screen and nothing else.
+/// Staff have no dating profile, no consent record, no deck, no matches —
+/// firestore.rules refuses an admin uid from ever creating either of the
+/// docs those would need, and the router sends an admin here regardless
+/// of what URL it was asked to open. Reachable only by uids with an
+/// admins/{uid} doc — granted from the console or tool/grant_admin.sh,
+/// never from a client.
 class AdminScreen extends ConsumerWidget {
   const AdminScreen({super.key});
 
@@ -23,7 +29,17 @@ class AdminScreen extends ConsumerWidget {
       length: 3,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Review'),
+          title: const Text('Humble Admin'),
+          actions: [
+            IconButton(
+              tooltip: 'Sign out',
+              icon: const Icon(Icons.logout),
+              onPressed: () async {
+                await PushRepo.unregister();
+                await FirebaseAuth.instance.signOut();
+              },
+            ),
+          ],
           bottom: TabBar(
             labelColor: H.accent,
             indicatorColor: H.accent,

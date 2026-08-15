@@ -121,6 +121,37 @@ beforeEach(async () => {
   await seedAdult(BEN);
 });
 
+describe('admin accounts are staff, not dating users', () => {
+  // SAM starts with no docs at all (unlike ANNA/BEN, seeded every test),
+  // so these writes genuinely exercise the CREATE branch of each rule.
+  test('an admin can never create a private doc or a profile', async () => {
+    await seedAdmin(SAM);
+    await assertFails(
+      setDoc(doc(db(SAM), 'private', SAM), {
+        birthDate: yearsAgo(30),
+        consentVersion: 'humble-consent-1',
+        consentAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      setDoc(doc(db(SAM), 'profiles', SAM), {
+        name: 'sam', age: 30, gender: 'W', seeking: ['M'], bio: '',
+        prompts: [], interests: [], intention: 'CASUAL', cell: 'tek3p',
+        radiusKm: 25, hideDistance: false, active: true, status: 'PENDING',
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    // With no private doc, amEligible() is false, so every dating action
+    // is refused too — not just the two writes above.
+    await assertFails(
+      setDoc(doc(db(SAM), 'swipes', SAM, 'out', ANNA), {
+        dir: 'L',
+        at: serverTimestamp(),
+      }),
+    );
+  });
+});
+
 describe('age gate', () => {
   test('under-18 cannot create the private doc', async () => {
     await assertFails(
