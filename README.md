@@ -57,6 +57,19 @@ After changing plugin dependencies:
 cd ios && pod install
 ```
 
+## Before submitting
+
+```bash
+sh tool/preflight.sh
+```
+
+Checks launch readiness against **live** state, not the working tree:
+legal contacts filled, no unfilled placeholders or DRAFT banner in the
+privacy policy, no test phone numbers left as auth bypasses, SMS region
+locked, deployed rules byte-identical to `firestore.rules`, all seven
+functions ACTIVE, indexes READY, push entitlement present, suites green.
+Exits non-zero while anything is outstanding.
+
 ## Test
 
 ```
