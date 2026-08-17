@@ -154,6 +154,30 @@ export const onMessage = onDocumentCreated(
     if (!msg) return;
     const senderId: string = msg.senderId;
 
+    // Hard rate limit, checked BEFORE anything else in this trigger.
+    // The client throttles sends to one per 2 s, but that is a courtesy a
+    // tampered client can skip, and rules can validate a message without
+    // being able to count how many arrived in a window. 30 a minute
+    // across every conversation is far above human texting and well
+    // below scripted flooding.
+    //
+    // Deliberately folded into onMessage rather than added as its own
+    // trigger: a separate trigger would race this one, and a flood could
+    // ring the recipient's phone before the message was retracted. Here,
+    // an over-limit message is deleted and never notified.
+    const since = new Date(Date.now() - 60 * 1000);
+    const burst = await getFirestore()
+      .collectionGroup('messages')
+      .where('senderId', '==', senderId)
+      .where('at', '>', since)
+      .count()
+      .get();
+    if (burst.data().count > 30) {
+      await event.data?.ref.delete();
+      console.warn(`rate-limited ${senderId}: ${burst.data().count}/min`);
+      return;
+    }
+
     const matchSnap = await getFirestore()
       .doc(`matches/${event.params.pair}`)
       .get();

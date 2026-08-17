@@ -74,7 +74,7 @@ fires on mutual rejection** — two left swipes.
   person's), swipes, photos, counters, profile, private doc, then the Auth
   account itself.
 
-## Deviations from the spec (what Spark forced, and what Blaze since closed)
+## Deviations from the spec (what Spark forced — half since closed)
 
 1. ~~Swipe limit is client-trusted~~ — **closed.** `enforceSwipeLimit`
    counts the swiper's UTC calendar day — the SAME window the rules and
@@ -86,9 +86,16 @@ fires on mutual rejection** — two left swipes.
    the function retracts that match (closedBy: 'limit') in the same pass,
    preserving the invariant that an OPEN match is backed by two live
    swipes.
-2. **Chat rate limiting is client-side** (2 s send throttle + rules length
-   caps). Still open — the send path is the one place where a server hop
-   would be felt, so it is deliberately last.
+2. ~~Chat rate limiting is client-side~~ — **closed.** The client still
+   throttles to one send per 2 s as the humane pace, but that is a
+   courtesy a tampered client can skip, and rules can validate a message
+   without counting how many arrived in a window. `onMessage` now counts
+   the sender's last 60 s across *every* conversation (a collection-group
+   query) and deletes anything past 30 — far above human texting, well
+   below scripted flooding. Folded into `onMessage` rather than added as
+   its own trigger on purpose: two triggers would race, and a flood could
+   ring the recipient's phone before the message was retracted. Here an
+   over-limit message is deleted and never notified.
 3. **Distance buckets are `<5 / 5–15 / 15+ km`** — the spec's `<2 / 2–5`
    split is unreachable from ~5 km cells, and that coarseness is the
    feature: the app cannot leak what it does not know.
